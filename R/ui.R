@@ -1979,7 +1979,7 @@ explorer_body_ui <- function(tab_list){
         ),
         conditionalPanel(
           condition = "output.combinedclusters_ready",
-          DT::dataTableOutput('combinedclusters_table')
+          withSpinner(DT::dataTableOutput('combinedclusters_table'))
         ),
         width = 9, status = "primary", collapsible = TRUE, solidHeader = TRUE),
       box(title = div(
@@ -3109,6 +3109,30 @@ explorer_global_css <- function() {
              read across without losing the line. */
           table.dataTable tbody tr:hover {
             background-color: #f3f7fa !important;
+          }
+
+          /* The DataTables stylesheet bundled with DT paints a selected row's
+             text white (blue row, white labels). The inline cell editor DT
+             drops into a cell is a bare <input> with a white background, and
+             it inherits that white text colour from the cell. In the Rename
+             Clusters table every row is selected as soon as it enters edit
+             mode, so typed characters render white-on-white and stay
+             invisible until the cell is blurred and the table re-renders with
+             the committed value. Give in-cell editors their own readable
+             colours so text shows while typing. `.active` is the
+             selected-row class DataTables uses in the Bootstrap styles. */
+          table.dataTable tbody tr.selected td input,
+          table.dataTable tbody tr.selected td textarea,
+          table.dataTable tbody tr.selected td select,
+          table.dataTable tbody tr.active td input,
+          table.dataTable tbody tr.active td textarea,
+          table.dataTable tbody tr.active td select {
+            /* !important: DataTables sets the colour on the <td>; an explicit
+               declaration on the control is what keeps it readable. */
+            color: #212529 !important;
+            -webkit-text-fill-color: #212529 !important;
+            background-color: #ffffff !important;
+            caret-color: var(--se-accent);
           }
 
           @media (prefers-reduced-motion: reduce) {

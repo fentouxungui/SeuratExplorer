@@ -46,6 +46,83 @@ js_chr_array <- function(x) {
   paste0("[", paste0("'", x, "'", collapse = ","), "]")
 }
 
+# Shared callback for the app's editable mapping tables (Rename Clusters,
+# Gene Based Cluster, Combination Based Cluster). It trims the editor value
+# before DT commits it (matching trimws() on the server) and makes Enter
+# confirm the current cell and open the next row's cell in the same column;
+# on the last row Enter only confirms and leaves edit mode.
+editable_dt_enter_callback <- function() {
+  DT::JS("
+    // `table` is the DataTables API instance supplied by DT.
+    var body = $(table.table().body());
+
+    // Trim leading/trailing spaces before DT commits the value, matching
+    // trimws() in the *_cell_edit observers. Capture phase so this runs before
+    // DT's own blur handler (blur does not bubble, but it is capturable).
+    body[0].addEventListener('blur', function(e) {
+      var input = e.target;
+      if (!input) return;
+      if (input.tagName !== 'INPUT' && input.tagName !== 'TEXTAREA') return;
+      if (input.readOnly) return;
+      if (!$(input).closest('td').length) return;
+      if (typeof input.value === 'string') input.value = input.value.trim();
+    }, true);
+
+    // Enter: confirm the current cell, then start editing the next row's cell
+    // in the same column. On the last row it only confirms.
+    body.on('keydown', 'td input', function(e) {
+      var native = e.originalEvent || e;
+      var keyCode = native.keyCode || e.keyCode;
+      if (native.key !== 'Enter' && keyCode !== 13) return;
+      if (native.isComposing || keyCode === 229) return;
+      if (native.shiftKey || native.ctrlKey || native.altKey || native.metaKey) return;
+      if (this.readOnly) return;
+      e.preventDefault();
+
+      var td = $(this).closest('td')[0];
+      var tr = $(this).closest('tr')[0];
+      var rowIndex = table.row(tr).index(); // data index of the row
+      var colPos = $(td).index();           // position in the row
+
+      // Commit. Client-side DT stores the value and redraws, so the editor
+      // turns back into plain text. Trim first: jQuery's trigger() runs DT's
+      // blur handler before the native blur event, so the capture listener
+      // above cannot be relied on for this path.
+      if (typeof this.value === 'string') this.value = this.value.trim();
+      $(this).trigger('blur');
+
+      // The redraw replaced the row nodes, so re-read them in display order
+      // and locate the row just edited by its data index (sorting on the
+      // edited column may move it).
+      var rows = table.rows({order: 'current'}).nodes().toArray();
+      var pos = -1;
+      for (var i = 0; i < rows.length; i++) {
+        if (table.row(rows[i]).index() === rowIndex) { pos = i; break; }
+      }
+      if (pos < 0 || pos + 1 >= rows.length) return;
+
+      var next = $(rows[pos + 1]).children('td').eq(colPos)[0];
+      if (!next) return;
+      if (next.scrollIntoView) next.scrollIntoView({block: 'nearest'});
+      $(next).trigger('dblclick');
+    });
+  ")
+}
+
+# One definition of the editable-table configuration, so the three mapping
+# tables keep the same structure, formatting and edit behaviour.
+editable_mapping_datatable <- function(data, disable_columns, info) {
+  DT::datatable(
+    data,
+    editable = list(target = 'cell', disable = list(columns = disable_columns)),
+    selection = "single",
+    options = list(dom = 'lrtip', lengthChange = FALSE, pageLength = -1,
+                   language = list(info = info)),
+    rownames = FALSE,
+    callback = editable_dt_enter_callback()
+  )
+}
+
 # Display metadata for the DEGs table (columns depend on the Seurat test used).
 degs_column_dict <- function() {
   data.frame(
@@ -3666,6 +3743,10 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   geneclusters_expr_gene <- reactiveVal(NULL)
   geneclusters_cutoffs <- reactiveVal(NULL)
   geneclusters_table_df <- reactiveVal(data.frame())
+  # Snapshot fed to the DT widget. Kept separate from geneclusters_table_df()
+  # so a cell edit does not re-render (and close) the table.
+  geneclusters_table_seed <- reactiveVal(
+    data.frame(condition = character(0), name = character(0), stringsAsFactors = FALSE))
   geneclusters_histogram_ready <- reactiveVal(FALSE)
   geneclusters_table_ready <- reactiveVal(FALSE)
 
@@ -3673,6 +3754,17 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   output$geneclusters_table_ready <- reactive({ geneclusters_table_ready() })
   outputOptions(output, 'geneclusters_histogram_ready', suspendWhenHidden = FALSE)
   outputOptions(output, 'geneclusters_table_ready', suspendWhenHidden = FALSE)
+
+  # Editable classification table. It is rendered from the seed, so individual
+  # cell edits (which update geneclusters_table_df() on blur) do not rebuild
+  # the table and close an editor Enter has just opened; a new cutoff run
+  # refreshes the seed and therefore the table.
+  output$geneclusters_table <- DT::renderDataTable({
+    editable_mapping_datatable(
+      geneclusters_table_seed(), 0,
+      paste0("Double-click '-' to start editing; Enter confirms and opens the ",
+             "next row. Allowed: letters, numbers, spaces, -, + and _."))
+  }, server = FALSE)
 
   # Default placeholder histogram
   output$geneclusters_histogram <- renderPlot({
@@ -3772,6 +3864,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
 
     df <- data.frame(condition = conditions, name = rep("-", n + 1), stringsAsFactors = FALSE)
     geneclusters_table_df(df)
+    geneclusters_table_seed(df)
     geneclusters_table_ready(TRUE)
 
     # Update histogram with cutoff lines
@@ -3785,19 +3878,10 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
         ggplot2::theme(plot.title = ggplot2::element_text(hjust = 0.5, face = "bold"))
       p
     })
-
-    # Render editable table
-    output$geneclusters_table <- DT::renderDataTable({
-      DT::datatable(geneclusters_table_df(),
-        editable = list(target = 'cell', disable = list(columns = 0)),
-        selection = "single",
-        options = list(dom = 'lrtip', lengthChange = FALSE, pageLength = -1,
-          language = list(info = "Double click '-' to start edit. Only letters, numbers, whitespace, -, + and _ allowed.")),
-        rownames = FALSE)
-    })
   })
 
-  # Track table edits
+  # Track table edits. Only the working copy changes; the seed feeding the DT
+  # widget is left alone so the table is not rebuilt mid-edit.
   observeEvent(input$geneclusters_table_cell_edit, {
     info <- input$geneclusters_table_cell_edit
     new_df <- geneclusters_table_df()
@@ -4170,6 +4254,12 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
 
   # Reactive state
   combinedclusters_df <- reactiveVal(data.frame())
+  # Snapshot fed to the DT widget. Kept separate from combinedclusters_df() so
+  # a cell edit does not re-render (and close) the table; Generate refreshes it.
+  combinedclusters_table_seed <- reactiveVal(
+    data.frame(Cluster1 = character(0), Cluster2 = character(0),
+               CellCount = integer(0), NewName = character(0),
+               stringsAsFactors = FALSE))
   combinedclusters_generated <- reactiveVal(FALSE)
   combinedclusters_new_col <- reactiveVal("")
 
@@ -4177,15 +4267,14 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   output$combinedclusters_ready <- reactive({ combinedclusters_generated() })
   outputOptions(output, 'combinedclusters_ready', suspendWhenHidden = FALSE)
 
-  # Default empty table (shown before Generate)
+  # Editable combination table. Rendered from the seed so individual cell edits
+  # (which update combinedclusters_df() on blur) do not rebuild the table and
+  # close an editor Enter has just opened.
   output$combinedclusters_table <- DT::renderDataTable({
-    DT::datatable(combinedclusters_df(),
-      editable = list(target = 'cell', disable = list(columns = c(0, 1, 2))),
-      selection = "single",
-      options = list(dom = 'lrtip', lengthChange = FALSE, pageLength = -1,
-        language = list(info = "Double click the NewName column to edit.")),
-      rownames = FALSE)
-  })
+    editable_mapping_datatable(
+      combinedclusters_table_seed(), c(0, 1, 2),
+      "Double-click a NewName cell to start editing; Enter confirms and opens the next row.")
+  }, server = FALSE)
 
   # Name input + submit UI (shown after generate)
   output$combinedclustersName.UI <- renderUI({
@@ -4256,11 +4345,13 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     df <- df[df$CellCount > 0, ]
 
     combinedclusters_df(df)
+    combinedclusters_table_seed(df)
     combinedclusters_generated(TRUE)
     combinedclusters_new_col(paste0(res1, "_", res2))
   })
 
-  # Track table edits (NewName column)
+  # Track table edits (NewName column). Only the working copy changes; the seed
+  # feeding the DT widget is left alone so the table is not rebuilt mid-edit.
   observeEvent(input$combinedclusters_table_cell_edit, {
     info <- input$combinedclusters_table_cell_edit
     new_df <- combinedclusters_df()
@@ -4592,23 +4683,30 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   ############################## Rename Clusters
   cell_annotation_df <- reactiveVal(data.frame())
 
-  observe({
-    req(input$renameclustersClusterResolution)
-    cell_annotation_df(data.frame(Old_Name = levels(data$obj@meta.data[,input$renameclustersClusterResolution]),
-                                  New_Name = rep('-', length(levels(data$obj@meta.data[,input$renameclustersClusterResolution])))))
-  })
-
-  output$cell_annotation <- DT::renderDataTable({
+  # Rows the table starts from. Kept separate from cell_annotation_df() so a
+  # cell edit (which updates cell_annotation_df() on blur) does not invalidate
+  # renderDataTable(): re-rendering would rebuild the table DOM and close the
+  # editor Enter has just opened on the next row. It changes only when the
+  # grouping or the loaded object changes.
+  renameclustersTableData <- reactive({
     req(input$renameclustersClusterResolution)
     req(input$renameclustersClusterResolution %in% colnames(data$obj@meta.data))
-    DT::datatable(cell_annotation_df(),
-                  editable = list(target = 'cell', disable = list(columns = 0)), # Disables columns 1
-                  selection = "single",
-                  options = list(dom = 'lrtip', lengthChange = FALSE, pageLength = -1,
-                                 language = list(info = "Double-click '-' to start editing. Allowed: letters, numbers, spaces, -, + and _.")),
-                  rownames = FALSE
-                  )
+    lv <- levels(data$obj@meta.data[[input$renameclustersClusterResolution]])
+    data.frame(Old_Name = lv, New_Name = rep('-', length(lv)))
   })
+
+  observe({
+    cell_annotation_df(renameclustersTableData())
+  })
+
+  # server = FALSE keeps commit/draw in the browser, so an editor Enter opens on
+  # the next row survives the commit of the current cell.
+  output$cell_annotation <- DT::renderDataTable({
+    editable_mapping_datatable(
+      renameclustersTableData(), 0,
+      paste0("Double-click '-' to start editing; Enter confirms and opens the ",
+             "next row. Allowed: letters, numbers, spaces, -, + and _."))
+  }, server = FALSE)
 
   observeEvent(input$cell_annotation_cell_edit, {
     info <- input$cell_annotation_cell_edit
