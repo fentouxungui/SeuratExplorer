@@ -85,8 +85,8 @@ Site](http://netinfo.nibs.ac.cn:666/SeuratExplorer/).
 - **Real-time Results**: See changes immediately as you adjust
   parameters
 - **Data Export**: Download analysis results in CSV/Excel format, with a
-  one-line provenance record (analysis, main parameters, timestamp)
-  above each result table
+  two-line provenance block (timestamp and dataset, then the analysis and
+  main parameters) above each result table
 
 ## Installation
 
@@ -521,9 +521,10 @@ the **Custom Parameters** tab):
 - **Min Diff Pct**: minimum expression-percentage difference between
   groups (default `0`)
 
-Above the result table, a one-line provenance record (timestamp,
-analysis name and the main parameters) shows which settings produced the
-table currently on screen.
+Above the result table, a two-line provenance block shows which data and
+settings produced the table on screen: the first line carries the timestamp
+and the dataset name, the second (indented) the analysis name and the main
+parameters.
 
 #### External gene annotation links (Only available for github version)
 

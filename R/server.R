@@ -2469,7 +2469,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
           paste("test:", deg_testuse),
           paste("logFC >=", deg_logfc),
           paste("min.pct:", deg_minpct),
-          paste("assay:", deg_assay))
+          paste("assay:", assay_label(deg_assay, cds)),
+          obj = cds)
         showNotification(  ui = tagList(
           icon("check-circle", style = "color: #047857; margin-right: 5px;"),
           "Cluster markers ready."
@@ -2746,7 +2747,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
           paste("control:", paste(input$IntraClusterDEGsCustomizedGroupsControl, collapse = "/")),
           paste("group by:", input$IntraClusterDEGsCustomizedGroups),
           paste("test:", input$testuse),
-          paste("assay:", input$DEGsAssay))
+          paste("assay:", assay_label(input$DEGsAssay, cds)),
+          obj = cds)
         showNotification(  ui = tagList(
           icon("check-circle", style = "color: #047857; margin-right: 5px;"),
           "Two-group DEGs ready."
@@ -2766,11 +2768,10 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   })
 
   # part-5: output results
-  # Provenance line above the result table: analysis + main parameters + time
+  # Provenance block above the result table: timestamp + dataset on the first
+  # line, analysis + main parameters indented on the second.
   output$degs_run_info <- renderUI({
-    if (is.null(DEGs$run_info)) return(NULL)
-    tags$div(style = "color: #5C636A; font-size: 12px; margin-bottom: 6px;",
-             icon("clock-rotate-left"), " ", DEGs$run_info)
+    run_info_ui(DEGs$run_info)
   })
 
   # Display copy of the DEGs table. FindMarkers() puts the gene symbol in the
@@ -3000,6 +3001,9 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     # later() callbacks are NOT reactive contexts: every input used by the
     # chunked loop (including the provenance line) must be captured here.
     tg_assay <- input$TopGenesAssay
+    # Provenance values, resolved now: data$obj cannot be read from a later().
+    tg_dataset <- dataset_label(cds)
+    tg_assay_label <- assay_label(tg_assay, cds)
     cutoff <- input$TopGenesTopPercent / 100
     group_by <- if (input$TopGenesClusterLevel) input$TopGenesClusterResolution else NULL
 
@@ -3057,7 +3061,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
           paste(nrow(res), "genes"),
           paste("UMI cutoff:", paste0(round(cutoff * 100, 2), "%")),
           paste("groups:", length(cells_by_group)),
-          paste("assay:", tg_assay))
+          paste("assay:", tg_assay_label),
+          dataset = tg_dataset)
         TopGenes$topgenes_ready <- TRUE
         showNotification(  ui = tagList(
           icon("check-circle", style = "color: #047857; margin-right: 5px;"),
@@ -3135,6 +3140,9 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     if (!isTRUE(prefix_ok)) return()
     # captured for the later() callbacks, see the note in TopGenesAnalysis()
     tg_assay <- input$TopGenesAssay
+    # Provenance values, resolved now: data$obj cannot be read from a later().
+    tg_dataset <- dataset_label(cds)
+    tg_assay_label <- assay_label(tg_assay, cds)
     group_by <- if (input$TopGenesClusterLevel) input$TopGenesClusterResolution else NULL
 
     cell_names <- colnames(cds)
@@ -3166,7 +3174,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
           paste(nrow(res), "genes"),
           paste("top n:", top_n),
           paste("groups:", length(cells_by_group)),
-          paste("assay:", tg_assay))
+          paste("assay:", tg_assay_label),
+          dataset = tg_dataset)
         TopGenes$topgenes_ready <- TRUE
         showNotification(  ui = tagList(
           icon("check-circle", style = "color: #047857; margin-right: 5px;"),
@@ -3219,9 +3228,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   })
 
   output$topgenes_run_info <- renderUI({
-    if (is.null(TopGenes$run_info)) return(NULL)
-    tags$div(style = "color: #5C636A; font-size: 12px; margin-bottom: 6px;",
-             icon("clock-rotate-left"), " ", TopGenes$run_info)
+    run_info_ui(TopGenes$run_info)
   })
 
   # Collapsible column guide above the Top Genes table.
@@ -3342,7 +3349,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
         } else {
           "all cells"
         }),
-        paste("assay:", input$FeatureSummaryAssay))
+        paste("assay:", assay_label(input$FeatureSummaryAssay, data$obj)),
+        obj = data$obj)
       FeatureSummary$summary_ready <- TRUE
       showNotification(  ui = tagList(
         icon("check-circle", style = "color: #047857; margin-right: 5px;"),
@@ -3352,9 +3360,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   })
 
   output$featuresummary_run_info <- renderUI({
-    if (is.null(FeatureSummary$run_info)) return(NULL)
-    tags$div(style = "color: #5C636A; font-size: 12px; margin-bottom: 6px;",
-             icon("clock-rotate-left"), " ", FeatureSummary$run_info)
+    run_info_ui(FeatureSummary$run_info)
   })
 
   output$featuresummary_colguide <- renderUI({
@@ -3442,6 +3448,10 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
       FALSE
     })
     if (!isTRUE(prefix_ok)) return()
+    # Provenance values, resolved now: finish_topcor() runs from a later()
+    # callback, where reactive values such as data$obj cannot be read.
+    cor_dataset <- dataset_label(cds)
+    cor_assay_label <- assay_label(cor_assay, cds)
 
     if (nrow(normalized.expr) < 2) {
       removeModal()
@@ -3484,7 +3494,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
             paste(nrow(res), "pairs"),
             paste("method:", cor_method),
             paste("top:", keep_n),
-            paste("assay:", cor_assay))
+            paste("assay:", cor_assay_label),
+            dataset = cor_dataset)
           FeatureCorrelation$summary_ready <- TRUE
           showNotification(  ui = tagList(
             icon("check-circle", style = "color: #047857; margin-right: 5px;"),
@@ -3593,7 +3604,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
           paste(nrow(FeatureCorrelation$summary), "genes"),
           paste("feature:", feature.revised),
           paste("method:", input$correlationmethod),
-          paste("assay:", input$FeatureCorrelationAssay))
+          paste("assay:", assay_label(input$FeatureCorrelationAssay, data$obj)),
+          obj = data$obj)
         FeatureCorrelation$summary_ready <- TRUE
         showNotification(  ui = tagList(
           icon("check-circle", style = "color: #047857; margin-right: 5px;"),
@@ -3663,7 +3675,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
           paste(nrow(FeatureCorrelation$summary), "pairs"),
           paste(length(GeneRevised), "genes"),
           paste("method:", input$correlationmethod),
-          paste("assay:", input$FeatureCorrelationAssay))
+          paste("assay:", assay_label(input$FeatureCorrelationAssay, data$obj)),
+          obj = data$obj)
         FeatureCorrelation$summary_ready <- TRUE
         showNotification(  ui = tagList(
           icon("check-circle", style = "color: #047857; margin-right: 5px;"),
@@ -3685,9 +3698,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   })
 
   output$correlation_run_info <- renderUI({
-    if (is.null(FeatureCorrelation$run_info)) return(NULL)
-    tags$div(style = "color: #5C636A; font-size: 12px; margin-bottom: 6px;",
-             icon("clock-rotate-left"), " ", FeatureCorrelation$run_info)
+    run_info_ui(FeatureCorrelation$run_info)
   })
 
   output$dataset_correlation <-  DT::renderDT(server=FALSE,{
@@ -4030,10 +4041,29 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   # Remember the last method so the selector keeps the user's choice.
   modulescore_method_last <- reactiveVal("addmodulescore")
 
+  # Package availability is an "is it installed?" question. requireNamespace()
+  # also *loads* the namespace, and AUCell pulls in SummarizedExperiment,
+  # GSEABase, BiocParallel and DelayedArray: ~7 s on this machine. Running that
+  # inside renderUI() made the Scoring Method / Score Name panel show up long
+  # after the "All genes found" toast, because Shiny sends showNotification()
+  # immediately but batches output HTML only at the end of the same flush.
+  # system.file() is a plain library-path lookup and answers in microseconds.
+  modulescore_aucell_installed <- nzchar(system.file(package = "AUCell"))
+
+  # The panel this message refers to is built by output$ModuleScoreName.UI and
+  # output$ModuleScoreSubmit.UI during the same flush. onFlushed() runs after
+  # those HTML updates have been batched and sent, so the toast and the panel
+  # appear together instead of the message jumping ahead of the UI.
+  modulescore_notify_after_ui <- function(message, duration = 5) {
+    session$onFlushed(once = TRUE, function() {
+      showNotification(message, type = "message", duration = duration)
+    })
+  }
+
   # Name input and submit button (shown after gene check passes)
   output$ModuleScoreName.UI <- renderUI({
     if (!modulescore_checked()) return(NULL)
-    aucell_available <- requireNamespace("AUCell", quietly = TRUE)
+    aucell_available <- modulescore_aucell_installed
     method_choices <- c("AddModuleScore (Seurat)" = "addmodulescore")
     if (aucell_available) {
       method_choices <- c(method_choices, "AUCell" = "aucell")
@@ -4078,7 +4108,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     div(style = "margin-top: 10px;",
       actionButton("ModuleScoreCompute", label = "Compute Module Score",
         icon = icon("calculator"), class = "btn-primary btn-action",
-        style = "width: 100%; padding: 10px; border-radius: 6px; font-weight: 600;")
+        style = modulescore_action_button_style)
     )
   })
 
@@ -4123,7 +4153,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     } else {
       modulescore_valid_genes(found_genes)
       modulescore_checked(TRUE)
-      showNotification("All genes found. Enter a name, then click Compute Module Score.", type = "message", duration = 5)
+      modulescore_notify_after_ui("All genes found. Enter a name, then click Compute Module Score.")
     }
   })
 
@@ -4131,7 +4161,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   observeEvent(input$ModuleScoreContinue, {
     removeModal()
     modulescore_checked(TRUE)
-    showNotification("Enter a name and click Compute Module Score.", type = "message", duration = 5)
+    modulescore_notify_after_ui("Enter a name and click Compute Module Score.")
   }, ignoreInit = TRUE)
 
   # Compute module score
@@ -4481,9 +4511,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   outputOptions(output, "ClusterCells_ready", suspendWhenHidden = FALSE)
 
   output$ClusterCells_run_info <- renderUI({
-    if (is.null(cluster_cells$run_info)) return(NULL)
-    tags$div(style = "color: #5C636A; font-size: 12px; margin-bottom: 6px;",
-             icon("clock-rotate-left"), " ", cluster_cells$run_info)
+    run_info_ui(cluster_cells$run_info)
   })
 
   cluster_cells_input_error <- function() {
@@ -4581,7 +4609,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
       paste0("reduction: ", red, " (", min(dims), "-", max(dims), ")"),
       paste("k:", k), paste("resolution:", resn),
       paste0("clusters: ", nlevels(res$clusters)),
-      paste("algorithm:", alg))
+      paste("algorithm:", alg),
+      obj = data$obj)
 
     updateTextInput(session, "ClusterCellsName", value = nm)
     showNotification(ui = tagList(icon("check-circle"), "Clustering finished. Review the preview, then Save."),

@@ -1725,6 +1725,15 @@ check_allowed_chars <- function(text_string, allowed_characters = "[^a-z A-Z0-9_
 # Every method returns the Seurat object with exactly one new numeric metadata
 # column called `name`, plus an `info` list that the UI reports to the user.
 
+# One explicit width for the two Module Score action buttons: "Check Genes" in
+# the tab UI and "Compute Module Score" rendered after the gene check. Left to
+# its own devices the submit button stretched across the whole card, which made
+# the pair look unrelated; a shared width makes them read as one column, left
+# aligned with the rest of the controls. .btn-action already supplies padding,
+# radius and font weight, so only the width is fixed here. min-width (rather
+# than width) keeps a longer label or a wider font from clipping the text.
+modulescore_action_button_style <- "min-width: 260px;"
+
 score_gene_set_addmodulescore <- function(obj, genes, name, assay = NULL, seed = 1) {
   if (is.null(assay) || !nzchar(assay)) {
     assay <- SeuratObject::DefaultAssay(obj)
@@ -1999,14 +2008,72 @@ show_error <- function(title, detail, subtitle = NULL, code = NULL, size = "m") 
 }
 
 
-# One-line provenance shown above result tables, so a result can always be
-# traced back to the analysis and the main parameters that produced it:
-# "2026-10-28 14:05 \u00b7 Cluster markers \u00b7 1234 markers \u00b7 test: wilcox \u00b7 assay: RNA"
-run_info_line <- function(...) {
+# Provenance shown above every result table, so a result can always be traced
+# back to the object it was computed from, the analysis and its main parameters.
+# Two lines: when + which dataset first, the parameters indented underneath.
+#   line 1: "2026-10-28 14:05 \u00b7 10X_G101"
+#   line 2: "Cluster markers \u00b7 1234 markers \u00b7 test: wilcox \u00b7 assay: RNA"
+run_info_line <- function(..., dataset = NULL, obj = NULL) {
   parts <- as.character(unlist(list(...), use.names = FALSE))
   parts <- parts[!is.na(parts) & nzchar(parts)]
-  paste0(format(Sys.time(), "%Y-%m-%d %H:%M"), "  \u00b7  ",
-         paste(parts, collapse = "  \u00b7  "))
+  if (is.null(dataset) && !is.null(obj)) dataset <- dataset_label(obj)
+  dataset <- as.character(dataset)
+  dataset <- dataset[!is.na(dataset) & nzchar(dataset)]
+  list(time = format(Sys.time(), "%Y-%m-%d %H:%M"),
+       dataset = if (length(dataset) > 0) dataset[1] else NULL,
+       params = parts)
+}
+
+
+# Identity of the object a result came from: the Seurat project name (for a 10X
+# load this is the sample folder name), with a neutral fallback so the first
+# line of the provenance block is never empty.
+dataset_label <- function(obj) {
+  if (is.null(obj)) return(NULL)
+  nm <- tryCatch(obj@project.name, error = function(e) NULL)
+  if (is.null(nm) || length(nm) == 0 || is.na(nm[1]) || !nzchar(nm[1])) {
+    nm <- "Seurat object"
+  }
+  nm[1]
+}
+
+
+# The assay an analysis really used: the selector value when there is one,
+# otherwise the object's default assay, which is what Seurat falls back to when
+# the parameter is NULL (a run can start before the selector sends a value).
+assay_label <- function(assay, obj) {
+  if (!is.null(assay) && length(assay) > 0 && !is.na(assay[1]) && nzchar(assay[1])) {
+    return(assay[1])
+  }
+  tryCatch(SeuratObject::DefaultAssay(obj), error = function(e) "-")
+}
+
+
+# Two-line rendering of run_info_line() for every result card: the data identity
+# on top, the parameters indented under it, so a long parameter list can wrap
+# without being read as part of the heading. Kept here so all result tables show
+# the same block.
+run_info_ui <- function(info) {
+  if (is.null(info)) return(NULL)
+  # Tolerate the single-line form still held by an older session.
+  if (is.character(info)) {
+    return(tags$div(style = "color: #5C636A; font-size: 12px; margin-bottom: 6px;",
+                    icon("clock-rotate-left"), " ", info))
+  }
+  tags$div(style = "margin-bottom: 6px; font-size: 12px; color: #5C636A;",
+    tags$div(style = "display: flex; align-items: center; gap: 6px; flex-wrap: wrap;",
+      icon("clock-rotate-left"),
+      tags$span(style = "font-weight: 600; color: #374151;", info$time),
+      if (!is.null(info$dataset)) {
+        tagList(tags$span("\u00b7"),
+                tags$span(style = "font-weight: 600; color: #1F2937;", info$dataset))
+      }
+    ),
+    if (length(info$params) > 0) {
+      tags$div(style = "padding-left: 22px; margin-top: 2px; line-height: 1.5;",
+               paste(info$params, collapse = " \u00b7 "))
+    }
+  )
 }
 
 # Remove the scale.data layer from every assay, used by the "Export Data" page

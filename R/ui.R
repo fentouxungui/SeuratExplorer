@@ -1855,7 +1855,7 @@ explorer_body_ui <- function(tab_list){
             div(style = "margin-top: 15px;",
               actionButton("ModuleScoreCheckGenes", label = "Check Genes",
                 icon = icon("check"), class = "btn-primary btn-action",
-                style = "padding: 10px 30px; border-radius: 6px; font-weight: 600;")
+                style = modulescore_action_button_style)
             ),
             hr(),
             uiOutput("ModuleScoreName.UI"),
@@ -2111,7 +2111,9 @@ explorer_body_ui <- function(tab_list){
         icon("circle-info"),
         tags$span("Exports the in-session object with the metadata added here; the file on disk is never modified. A large object takes a while and the page stays unresponsive until the download starts.")
       ),
-      fluidRow(id = "exportdata-main-row",
+      # The shared tight-row class keeps this seam identical to the other
+      # two-column pages (8px instead of Bootstrap's 30px gutter at md and up).
+      div(id = "exportdata-main-row", class = "row se-tight-row",
 
         # Settings
         div(
