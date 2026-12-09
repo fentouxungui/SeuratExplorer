@@ -259,6 +259,11 @@ param_hints <- function() {
     correlationTopN = "Number of top gene pairs to return.",
     MostCorrelatedAGene = "Gene whose most correlated partners are returned.",
     CorrelationGeneList = "Gene list used to compute all pairwise correlations.",
+    FeatureScatterFeature1 = "Feature on the x axis: a gene of the assay chosen in Step 1, or a numeric metadata column.",
+    FeatureScatterFeature2 = "Feature on the y axis, with the same rules as feature 1.",
+    FeatureScatterGroupBy = "Colour the cells by a discrete metadata column, or choose (none) for a single colour. Custom cluster colours are reused.",
+    FeatureScatterPointSize = "Size of each cell dot; lower it when points overlap heavily.",
+    FeatureScatterSmooth = "Add a loess curve through the points, to see whether the relation is linear.",
     ModuleScoreFeatures = "Gene set to score; one gene per line or comma-separated.",
     ModuleScoreAssay = "Assay used to compute the score.",
     ModuleScoreMethod = "AddModuleScore (Seurat) or AUCell (ranking based).",
@@ -1404,7 +1409,7 @@ explorer_body_ui <- function(tab_list){
                                div(
                                  class = "se-page-hint",
                                  icon("circle-info"),
-                                 tags$span("Hover a tab for details, then click Analyze. Analyses can take a while, so save current results first. Very lowly expressed genes are removed first, so a result may be empty.")
+                                 tags$span("Hover a tab for details, then click Analyze. Analyses can take a while, so save current results first. Very lowly expressed genes are removed first, so a result may be empty. Click a row in the results table to load that gene pair into the scatter below.")
                                ),
                                fluidRow(id = "featurecorrelation-main-row",
 
@@ -1478,36 +1483,99 @@ explorer_body_ui <- function(tab_list){
                                  ),
 
                                  # Analysis Results
+                                 # Analysis Results (1/3) and Scatter of two genes (2/3) share one row.
+                                 # Flex instead of Bootstrap floats: the results table is wide, and a flex
+                                 # item with min-width: 0 scrolls inside its own card instead of widening
+                                 # its column and pushing the scatter onto the next line.
                                  div(
                                    class = "col-xs-12",
-                                   style = "margin-bottom: 10px;",
-                                   conditionalPanel(
-                                     condition = "!output.FeatureCorrelation_ready",
-                                     div(class = "se-empty-state",
-                                         icon("arrow-down"),
-                                         tags$span("Set the options, then click Analyze. Results will appear here."))
-                                   ),
-                                   conditionalPanel(
-                                     condition = "output.FeatureCorrelation_ready",
+                                   style = "margin-bottom: 0;",
+                                   div(
+                                     class = "se-pair-row",
                                      div(
-                                       class = "box se-card",
-                                       div(
-                                         class = "box-header",
-                                         style = "padding: 14px 20px; border-bottom: 2px solid #3b82f6;",
-                                         div(
-                                           style = "display: flex; align-items: center; gap: 10px;",
-                                           icon("table", style = "color: #1D4ED8; font-size: 18px;"),
-                                           h4(style = "margin: 0; color: #1D4ED8; font-weight: 600;", "Analysis Results")
+                                       class = "se-pair-results",
+                                         conditionalPanel(
+                                           condition = "!output.FeatureCorrelation_ready",
+                                           div(class = "se-empty-state",
+                                               icon("arrow-down"),
+                                               tags$span("Set the options, then click Analyze. Results will appear here."))
+                                         ),
+                                         conditionalPanel(
+                                           condition = "output.FeatureCorrelation_ready",
+                                           div(
+                                             class = "box se-card",
+                                             div(
+                                               class = "box-header",
+                                               style = "padding: 14px 20px; border-bottom: 2px solid #3b82f6;",
+                                               div(
+                                                 style = "display: flex; align-items: center; gap: 10px;",
+                                                 icon("table", style = "color: #1D4ED8; font-size: 18px;"),
+                                                 h4(style = "margin: 0; color: #1D4ED8; font-weight: 600;", "Analysis Results")
+                                               )
+                                             ),
+                                             div(
+                                               class = "box-body",
+                                               style = "padding: 20px;",
+                                               uiOutput("correlation_run_info"),
+                                               # Single <table> (no scrollX); scroll on narrow screens.
+                                               div(style = "overflow-x: auto;",
+                                                 withSpinner(DT::dataTableOutput('dataset_correlation')))
+                                             )
+                                           )
                                          )
-                                       ),
-                                       div(
-                                         class = "box-body",
-                                         style = "padding: 20px;",
-                                         uiOutput("correlation_run_info"),
-                                         # Single <table> (no scrollX); scroll on narrow screens.
-                                         div(style = "overflow-x: auto;",
-                                           withSpinner(DT::dataTableOutput('dataset_correlation')))
-                                       )
+                                     ),
+                                     # Scatter of two features: the other half of the correlation loop.
+                                     # Outside the ready panel, so a pair can also be typed by hand before
+                                     # any correlation has been computed.
+                                     div(
+                                       class = "se-pair-scatter",
+                                         div(
+                                           class = "box se-card",
+                                           div(
+                                             class = "box-header",
+                                             style = "padding: 14px 20px; border-bottom: 2px solid #3b82f6;",
+                                             div(
+                                               style = "display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;",
+                                               div(
+                                                 style = "display: flex; align-items: center; gap: 10px;",
+                                                 icon("chart-line", style = "color: #1D4ED8; font-size: 18px;"),
+                                                 h4(style = "margin: 0; color: #1D4ED8; font-weight: 600;", "Scatter of two genes")
+                                               ),
+                                               tags$small(style = "color: #5C636A;",
+                                                          "Click a row in the table above to load that gene pair.")
+                                             )
+                                           ),
+                                           div(
+                                             class = "box-body",
+                                             style = "padding: 20px;",
+                                             fluidRow(
+                                               div(
+                                                 class = "col-md-4",
+                                                 style = "margin-bottom: 10px;",
+                                                 div(
+                                                   style = "background: #EAF5EE; border: 1px solid #CFE6D6; padding: 14px 20px 20px; border-radius: 8px; height: 100%;",
+                                                   h4(icon("sliders-h"), "Plot Settings",
+                                                      style = "color: #047857; margin-top: 0; margin-bottom: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px;"),
+                                                   textInput("FeatureScatterFeature1", "Feature 1:", width = "100%"),
+                                                   textInput("FeatureScatterFeature2", "Feature 2:", width = "100%"),
+                                                   withSpinner(uiOutput("FeatureScatterGroupBy.UI"), proxy.height = "10px"),
+                                                   sliderInput("FeatureScatterPointSize", "Point size:", min = 0.1, max = 3, value = 1, step = 0.1),
+                                                   checkboxInput("FeatureScatterSmooth", "Add a loess fit", value = FALSE)
+                                                 )
+                                               ),
+                                               div(
+                                                 class = "col-md-8",
+                                                 # Fixed height: a height derived from the measured
+                                                 # width fed a resize loop back into the plot.
+                                                 withSpinner(plotOutput("featurescatter", height = "480px"),
+                                                     proxy.height = "480px", hide.ui = FALSE),
+                                                 div(style = "text-align: right; margin-top: 8px;",
+                                                     downloadButton("downloadfeaturescatter", label = "Download PDF",
+                                                                    class = "btn-default btn-action"))
+                                               )
+                                             )
+                                           )
+                                         )
                                      )
                                    )
                                  )
@@ -3233,6 +3301,39 @@ explorer_global_css <- function() {
             .se-tight-row > [class*='col-'] {
               padding-left: 4px !important;
               padding-right: 4px !important;
+            }
+          }
+
+          /* Feature Correlation: results (1/3) and scatter (2/3) share one row.
+             Flex, not Bootstrap floats: the results card holds a DataTable whose
+             width is content driven, and a float column would either overflow or
+             wrap. min-width: 0 makes the table scroll inside its own card instead
+             of widening the column, and keeps the two cards side by side at every
+             window size where the grid is side by side. */
+          .se-pair-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+          }
+
+          .se-pair-row > .se-pair-results {
+            flex: 1 1 33.3333%;
+            min-width: 0;
+            margin-bottom: 10px;
+          }
+
+          .se-pair-row > .se-pair-scatter {
+            flex: 2 1 66.6667%;
+            min-width: 0;
+            margin-bottom: 10px;
+          }
+
+          /* Phone widths stack the pair; every desktop window keeps 1/3 + 2/3.
+             The breakpoint is sm (767px), not md: the pair must stay side by side
+             on a small laptop window, unlike the 3/12 + 9/12 settings columns. */
+          @media (max-width: 767px) {
+            .se-pair-row {
+              display: block;
             }
           }
 

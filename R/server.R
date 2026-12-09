@@ -4787,6 +4787,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     df <- FeatureCorrelation$summary
     num_targets <- match(intersect("correlation", names(df)), names(df)) - 1L
     dt <- DT::datatable(df, extensions = 'Buttons',
+                  # A row click loads that gene pair into the scatter below.
+                  selection = "single",
                   # A single <table> (no scrollX): the header and body share one
                   # layout, so they cannot drift apart after sorting.
                   options = list(scrollX = FALSE,
@@ -4801,6 +4803,252 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     # Correlation coefficients are stored with four decimals; show three.
     dt_round_plain(dt, df, c("correlation"))
   })
+
+  # ---- Scatter of two features ---------------------------------------------
+  # Closes the loop with the table above: a row click loads its gene pair here.
+  # Only two columns are fetched, so this is a plain renderPlot - no wait modal,
+  # no cancel button.
+  #
+  # "(none)" cannot be expressed by omitting group.by: Seurat falls back to
+  # "ident" (group.by <- group.by %||% "ident"), which would colour the points by
+  # the cells clusters. A single colour is built instead by collapsing the idents
+  # of this render local copy and drawing with one fixed colour.
+  scatter_single_colour <- "#6B7280"
+
+  featurescatter_message_plot <- function(text) {
+    ggplot2::ggplot() +
+      ggplot2::annotate("text", x = 0, y = 0, label = text, color = "darkgrey", size = 5) +
+      ggplot2::theme_bw() +
+      ggplot2::geom_blank() +
+      ggplot2::theme(axis.title = ggplot2::element_blank(),
+                     axis.text = ggplot2::element_blank(),
+                     axis.ticks = ggplot2::element_blank())
+  }
+
+  # Discrete metadata columns only: colouring by a continuous column would give
+  # one colour per distinct value.
+  output$FeatureScatterGroupBy.UI <- renderUI({
+    req(data$obj)
+    meta <- data$obj@meta.data
+    ok <- vapply(meta, function(x) {
+      if (!(is.character(x) || is.factor(x))) return(FALSE)
+      n <- length(unique(as.character(x[!is.na(x)])))
+      n >= 1 && n <= 60
+    }, logical(1))
+    cols <- names(meta)[ok]
+    current  <- isolate(input$FeatureScatterGroupBy)
+    fallback <- isolate(input$FeatureCorrelationClusterResolution)
+    selected <- if (!is.null(current) && length(current) == 1 &&
+                    as.character(current) %in% c("__none__", cols)) {
+      as.character(current)
+    } else if (!is.null(fallback) && fallback %in% cols) {
+      fallback
+    } else {
+      "__none__"
+    }
+    selectInput("FeatureScatterGroupBy", "Colour by:",
+                choices = c("(none)" = "__none__", stats::setNames(cols, cols)),
+                selected = selected)
+  })
+
+  # A row click fills both boxes. Only the click writes here, so replacing the
+  # table never overwrites a pair the user typed by hand.
+  observeEvent(input$dataset_correlation_rows_selected, {
+    sel <- input$dataset_correlation_rows_selected
+    df  <- FeatureCorrelation$summary
+    if (is.null(df) || length(sel) == 0 || !all(c("GeneA", "GeneB") %in% names(df))) return()
+    i <- suppressWarnings(as.integer(sel[1]))
+    if (is.na(i) || i < 1L || i > nrow(df)) return()
+    updateTextInput(session, "FeatureScatterFeature1", value = as.character(df$GeneA[i]))
+    updateTextInput(session, "FeatureScatterFeature2", value = as.character(df$GeneB[i]))
+  }, ignoreNULL = TRUE, ignoreInit = TRUE)
+
+  # A real loess curve through the same two columns the points show. Seurat own
+  # `smooth` argument is not a curve: FeatureScatter draws a 2D density tile with
+  # MASS::kde2d, which fails on ordinary scatters ("h must be a vector of length
+  # 2") and leaves the plot unchanged. This layer replaces it.
+  featurescatter_loess_layer <- function(x, y, groups = NULL) {
+    keep <- is.finite(x) & is.finite(y)
+    # loess needs a handful of points and some spread on both axes.
+    if (sum(keep) < 20L) return(NULL)
+    x <- x[keep]
+    y <- y[keep]
+    g <- if (is.null(groups)) NULL else groups[keep]
+    if (length(unique(x)) < 5L || length(unique(y)) < 5L) return(NULL)
+    # A loess fit over a six-figure point cloud costs seconds; a 20k thinning
+    # draws the same curve and keeps the plot interactive.
+    if (length(x) > 20000L) {
+      take <- unique(round(seq(1, length(x), length.out = 20000L)))
+      x <- x[take]
+      y <- y[take]
+      if (!is.null(g)) g <- g[take]
+    }
+    if (is.null(g)) {
+      return(ggplot2::geom_smooth(
+        data = data.frame(x = x, y = y),
+        mapping = ggplot2::aes(x = x, y = y),
+        method = "loess", formula = y ~ x, se = FALSE,
+        colour = "#374151", linewidth = 0.7,
+        inherit.aes = FALSE))
+    }
+    ggplot2::geom_smooth(
+      data = data.frame(x = x, y = y, grp = g),
+      mapping = ggplot2::aes(x = x, y = y, colour = grp, group = grp),
+      method = "loess", formula = y ~ x, se = FALSE,
+      linewidth = 0.6, show.legend = FALSE,
+      inherit.aes = FALSE)
+  }
+
+  # Everything the scatter needs, with the reason when it cannot be drawn. Kept
+  # out of renderPlot() so the plot and its PDF always come from one evaluation.
+  featurescatter_state <- reactive({
+    req(data$obj, input$FeatureCorrelationAssay)
+    assay <- as.character(input$FeatureCorrelationAssay)[1]
+    if (!assay %in% names(data$obj@assays)) {
+      return(list(ok = FALSE,
+                  msg = "That assay is no longer in the object; pick another one in Step 1."))
+    }
+    clean <- function(x) {
+      if (is.null(x) || length(x) == 0) return("")
+      x <- tryCatch(as.character(x)[1], error = function(e) NA_character_)
+      if (is.na(x)) "" else trimws(x)
+    }
+    f1 <- clean(input$FeatureScatterFeature1)
+    f2 <- clean(input$FeatureScatterFeature2)
+    if (!nzchar(f1) || !nzchar(f2)) {
+      return(list(ok = FALSE,
+                  msg = "Type two features, or click a row in the correlation table above to load a pair."))
+    }
+    if (identical(f1, f2)) {
+      return(list(ok = FALSE,
+                  msg = paste0(f1, " against itself is a straight line; use two different features.")))
+    }
+    # Genes of the chosen assay plus the numeric metadata columns the rest of the
+    # app already accepts; FetchData reads both.
+    allowed <- c(rownames(data$obj[[assay]]), data$extra_qc_options)
+    bad <- unique(c(f1, f2)[!c(f1, f2) %in% allowed])
+    if (length(bad) > 0) {
+      return(list(ok = FALSE,
+                  msg = paste0("Not found in assay '", assay, "': ", paste(bad, collapse = ", "),
+                               ". Check the spelling, or pick another assay in Step 1.")))
+    }
+
+    # Same cells as the table: same cluster column, same selection.
+    cds <- data$obj
+    res_col    <- input$FeatureCorrelationClusterResolution
+    idents_sel <- input$FeatureCorrelationIdentsSelected
+    if (!is.null(res_col) && length(res_col) == 1 && res_col %in% colnames(cds@meta.data) &&
+        !is.null(idents_sel) && length(idents_sel) > 0) {
+      cds <- tryCatch({
+        Seurat::Idents(cds) <- res_col
+        subset_Seurat(cds, idents = idents_sel)
+      }, error = function(e) e)
+      if (inherits(cds, "error")) {
+        return(list(ok = FALSE,
+                    msg = paste0("The selected clusters could not be applied: ", conditionMessage(cds))))
+      }
+      if (ncol(cds) == 0) {
+        return(list(ok = FALSE, msg = "The selected clusters contain no cells."))
+      }
+    }
+
+    grp <- input$FeatureScatterGroupBy
+    sel_grp <- if (is.null(grp) || length(grp) == 0) "" else as.character(grp)[1]
+    single <- !nzchar(sel_grp) || identical(sel_grp, "__none__")
+    cols <- NULL
+    group_by <- NULL
+    if (single) {
+      Seurat::Idents(cds) <- "All cells"
+      cols <- scatter_single_colour
+    } else {
+      group_by <- sel_grp
+      if (!group_by %in% colnames(cds@meta.data)) {
+        return(list(ok = FALSE,
+                    msg = paste0("Column '", group_by, "' is no longer in the metadata; pick another one.")))
+      }
+      # FeatureScatter re-factors the column itself, so the palette has to follow
+      # factor() and not the stored level order: that keeps a custom cluster
+      # colour on the same level.
+      map <- get_cluster_color_map(data, group_by)
+      if (!is.null(map)) {
+        lv <- levels(factor(cds@meta.data[[group_by]]))
+        cols <- unname(complete_cluster_colors(map, lv))
+      }
+    }
+
+    pt <- suppressWarnings(as.numeric(input$FeatureScatterPointSize))
+    if (length(pt) != 1 || !is.finite(pt) || pt <= 0) pt <- 1
+
+    p <- tryCatch(
+      Seurat::FeatureScatter(cds,
+                             feature1 = f1, feature2 = f2,
+                             group.by = group_by, cols = cols,
+                             pt.size = pt,
+                             # Not Seurat smooth: that is a 2D density tile whose
+                             # bandwidth fails here. The checkbox adds a loess
+                             # curve to the finished plot instead.
+                             smooth = FALSE,
+                             slot = "data",
+                             # The built-in label is always Pearson at two decimals;
+                             # the subtitle reports the method this page selected.
+                             plot.cor = FALSE,
+                             shuffle = TRUE, seed = 1),
+      error = function(e) e)
+    if (inherits(p, "error")) {
+      return(list(ok = FALSE,
+                  msg = paste0("This scatter cannot be drawn: ", conditionMessage(p))))
+    }
+    if (single) p <- p + Seurat::NoLegend()
+
+    # Same cells, same assay, same method as the table, so the two numbers can be
+    # compared directly.
+    method <- if (identical(as.character(input$correlationmethod)[1], "spearman")) "spearman" else "pearson"
+    fetched <- tryCatch(Seurat::FetchData(cds, vars = c(f1, f2), layer = "data"),
+                        error = function(e) NULL)
+    r_val <- NA_real_
+    n_val <- 0L
+    if (!is.null(fetched) && ncol(fetched) >= 2) {
+      keep <- stats::complete.cases(fetched)
+      n_val <- sum(keep)
+      if (n_val >= 3L) {
+        r_val <- suppressWarnings(stats::cor(fetched[[1]][keep], fetched[[2]][keep], method = method))
+      }
+    }
+    subtitle <- if (is.finite(r_val)) {
+      paste0(method, " r = ", formatC(r_val, format = "f", digits = 3),
+             " \u00b7 n = ", format(n_val, big.mark = ",", trim = TRUE), " cells")
+    } else {
+      paste0("r not available (n = ", format(n_val, big.mark = ",", trim = TRUE), " cells)")
+    }
+    out <- p + ggplot2::labs(subtitle = subtitle)
+    if (isTRUE(input$FeatureScatterSmooth) && !is.null(fetched) && ncol(fetched) >= 2) {
+      fit_groups <- if (single) NULL else factor(as.character(cds@meta.data[[group_by]]))
+      fit_layer <- featurescatter_loess_layer(fetched[[1]], fetched[[2]], fit_groups)
+      if (!is.null(fit_layer)) out <- out + fit_layer
+    }
+    list(ok = TRUE, plot = out)
+  })
+
+  # The card plot has a fixed pixel height on purpose: deriving it from the
+  # measured width made the layout grow, which changed the measured width, which
+  # re-rendered the plot - the scatter flickered for as long as the window kept
+  # settling. The width is still read, but only to size the PDF.
+  scatter_plot_height <- 480
+
+  output$featurescatter <- renderPlot({
+    st <- featurescatter_state()
+    plot_w <- num_or(session$clientData$output_featurescatter_width, 800)
+    p <- if (isTRUE(st$ok)) st$plot else featurescatter_message_plot(st$msg)
+    # The PDF is written from exactly this plot and size (see save_cached_plot).
+    store_plot(plot_cache, "featurescatter", p, plot_w, scatter_plot_height)
+    p
+  })
+
+  output$downloadfeaturescatter <- downloadHandler(
+    filename = function() "feature-scatter.pdf",
+    content = function(file) {
+      save_cached_plot(plot_cache, "featurescatter", file)
+    })
 
   ############################## Gene Based Cluster
   # Assay slot UI
