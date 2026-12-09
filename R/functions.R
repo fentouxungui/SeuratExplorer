@@ -2049,25 +2049,41 @@ assay_label <- function(assay, obj) {
 }
 
 
-# Two-line rendering of run_info_line() for every result card: the data identity
-# on top, the parameters indented under it, so a long parameter list can wrap
-# without being read as part of the heading. Kept here so all result tables show
-# the same block.
-run_info_ui <- function(info) {
+# Rendering of run_info_line() for a result card. Two lines by default: the data
+# identity on top, the parameters indented under it, so a long parameter list
+# can wrap without being read as part of the heading. `one_line = TRUE` puts the
+# time, the dataset and every parameter on a single row that wraps between
+# parameters, for a card whose tab already names the analysis.
+run_info_ui <- function(info, one_line = FALSE) {
   if (is.null(info)) return(NULL)
   # Tolerate the single-line form still held by an older session.
   if (is.character(info)) {
     return(tags$div(style = "color: #5C636A; font-size: 12px; margin-bottom: 6px;",
                     icon("clock-rotate-left"), " ", info))
   }
+  time_chip <- tagList(
+    icon("clock-rotate-left"),
+    tags$span(style = "font-weight: 600; color: #374151;", info$time)
+  )
+  dataset_chip <- if (!is.null(info$dataset)) {
+    tagList(tags$span("\u00b7"),
+            tags$span(style = "font-weight: 600; color: #1F2937;", info$dataset))
+  }
+  if (isTRUE(one_line)) {
+    return(tags$div(
+      style = "margin-bottom: 6px; font-size: 12px; color: #5C636A;",
+      tags$div(
+        style = "display: flex; align-items: center; gap: 6px; flex-wrap: wrap;",
+        time_chip,
+        dataset_chip,
+        lapply(info$params, function(p) tags$span(paste0("\u00b7 ", p)))
+      )
+    ))
+  }
   tags$div(style = "margin-bottom: 6px; font-size: 12px; color: #5C636A;",
     tags$div(style = "display: flex; align-items: center; gap: 6px; flex-wrap: wrap;",
-      icon("clock-rotate-left"),
-      tags$span(style = "font-weight: 600; color: #374151;", info$time),
-      if (!is.null(info$dataset)) {
-        tagList(tags$span("\u00b7"),
-                tags$span(style = "font-weight: 600; color: #1F2937;", info$dataset))
-      }
+      time_chip,
+      dataset_chip
     ),
     if (length(info$params) > 0) {
       tags$div(style = "padding-left: 22px; margin-top: 2px; line-height: 1.5;",
@@ -2076,6 +2092,421 @@ run_info_ui <- function(info) {
   )
 }
 
+############################## Pseudobulk (sample-level) differential expression
+# Cells from one biological sample are summed into a single expression profile,
+# so the sample - not the cell - is the unit of testing. Testing individual
+# cells as independent replicates ignores the variance between samples and
+# inflates the number of "significant" genes for cross-condition questions
+# (see Seurat's DE vignette; Squair et al. 2021, Zimmerman et al. 2021).
+
+# Is a package installed? system.file() is a plain library-path lookup and never
+# loads the namespace, unlike requireNamespace() (AUCell took ~7 s to load on
+# Windows and used to stall a whole renderUI).
+pkg_installed <- function(pkg) nzchar(system.file(package = pkg))
+
+
+# Does this assay carry raw counts? Only counts should be summed and handed to
+# DESeq2: the normalised 'data' layer is fine for wilcox/t on pseudobulk, but
+# DESeq2 expects integer-like values.
+assay_has_counts <- function(obj, assay = NULL) {
+  if (is.null(obj)) return(FALSE)
+  if (is.null(assay) || !nzchar(assay)) {
+    assay <- tryCatch(SeuratObject::DefaultAssay(obj), error = function(e) NULL)
+  }
+  if (is.null(assay) || !assay %in% Seurat::Assays(obj)) return(FALSE)
+  layers <- tryCatch(SeuratObject::Layers(obj[[assay]]), error = function(e) character(0))
+  # Seurat v5 keeps one counts layer per sample ("counts.Ileum-WT", ...) until
+  # JoinLayers() is called, so a literal "counts" is not the only valid shape.
+  any(layers == "counts" | startsWith(layers, "counts."))
+}
+
+
+# Check a pseudobulk design and describe what would be tested. Returns the hard
+# blockers, the notes worth showing, the profile table and the feasible
+# comparisons, so the UI can explain itself before anything runs.
+pseudobulk_plan <- function(meta, sample_col, group_col, cluster_col = NULL,
+                            min_cells = 10, test = "DESeq2", has_counts = TRUE,
+                            reference = NULL, cluster_only = NULL) {
+  plan <- list(ok = FALSE, blockers = character(0), notes = character(0),
+               profiles = NULL, dropped = NULL, comparisons = NULL,
+               samples_per_group = NULL, group_levels = character(0))
+  fail <- function(msg) { plan$blockers <- c(plan$blockers, msg); plan }
+
+  if (is.null(meta) || !is.data.frame(meta)) return(fail("No cell metadata available."))
+  if (is.null(sample_col) || !nzchar(sample_col) || !sample_col %in% names(meta)) {
+    return(fail("Choose a biological sample column."))
+  }
+  if (is.null(group_col) || !nzchar(group_col) || !group_col %in% names(meta)) {
+    return(fail("Choose a condition column."))
+  }
+
+  use_cluster <- !is.null(cluster_col) && nzchar(cluster_col) && cluster_col %in% names(meta)
+  sm <- as.character(meta[[sample_col]])
+  gp <- as.character(meta[[group_col]])
+  cl <- if (use_cluster) as.character(meta[[cluster_col]]) else rep("All cells", nrow(meta))
+  keep <- !is.na(sm) & !is.na(gp) & !is.na(cl) & nzchar(sm) & nzchar(gp)
+  if (!any(keep)) return(fail("No cell carries both a sample and a condition label."))
+
+  # Restrict the design to one cell group: only that group is counted and
+  # tested, and every other group is left out of the comparisons.
+  if (!is.null(cluster_only) && nzchar(cluster_only)) {
+    if (!use_cluster) {
+      return(fail("A cell group was requested without a cell group column."))
+    }
+    if (!cluster_only %in% cl[keep]) {
+      return(fail(paste0("Cell group '", cluster_only, "' has no cells in column '",
+                         cluster_col, "'.")))
+    }
+    keep <- keep & cl == cluster_only
+  }
+
+  # Keep the factor order when the column is a factor, otherwise sort.
+  group_levels <- if (is.factor(meta[[group_col]])) {
+    levels(droplevels(meta[[group_col]]))
+  } else {
+    sort(unique(gp[keep]))
+  }
+  group_levels <- group_levels[group_levels %in% gp[keep]]
+  # Seurat writes identity names with "_" rewritten to "-", so labels such as
+  # "Peg3_Het" and "Peg3-Het" would end up as the same profile. Say so before the
+  # run instead of letting the aggregation merge two distinct groups.
+  for (col in c(sample_col, group_col, if (use_cluster) cluster_col)) {
+    raw_lv <- unique(as.character(meta[[col]][keep]))
+    san_lv <- gsub("_", "-", raw_lv)
+    clash  <- unique(san_lv[duplicated(san_lv)])
+    if (length(clash) > 0) {
+      plan <- fail(paste0(
+        "Column '", col, "' has labels that differ only by '_' vs '-' (",
+        paste(clash, collapse = ", "), "). Seurat's identity names replace '_' with ",
+        "'-', so these labels cannot be profiled as separate groups; rename them first."))
+    }
+  }
+  plan$group_levels <- group_levels
+  if (length(group_levels) < 2) {
+    return(fail(paste0("The condition column '", group_col, "' has fewer than two levels.")))
+  }
+
+  tab <- as.data.frame(table(sample = sm[keep], group = gp[keep], cluster = cl[keep]),
+                       stringsAsFactors = FALSE)
+  names(tab)[names(tab) == "Freq"] <- "n_cells"
+  tab <- tab[tab$n_cells > 0, , drop = FALSE]
+
+  spg <- tapply(tab$sample, tab$group, function(x) length(unique(x)))
+  spg <- data.frame(group = names(spg), n_samples = as.integer(spg), stringsAsFactors = FALSE)
+  plan$samples_per_group <- spg[match(group_levels, spg$group), , drop = FALSE]
+
+  # A condition with a single sample cannot be tested (no within-group variance),
+  # so it is reported and skipped rather than blocking the whole run.
+  thin <- plan$samples_per_group$group[
+    is.na(plan$samples_per_group$n_samples) | plan$samples_per_group$n_samples < 2]
+  if (length(thin) > 0) {
+    plan$notes <- c(plan$notes, paste0(
+      "Group(s) ", paste(thin, collapse = ", "), " have fewer than 2 biological samples ",
+      "and are not tested. Add samples, or use the cell-level tests on the other tabs."))
+  }
+  testable_levels <- group_levels[!group_levels %in% thin]
+  if (length(testable_levels) < 2) {
+    return(fail(paste0(
+      "Fewer than two condition levels have at least 2 biological samples. ",
+      "The sample is the unit of testing, so two samples per group are required.")))
+  }
+  if (identical(test, "DESeq2") && !isTRUE(has_counts)) {
+    plan <- fail(paste0(
+      "DESeq2 needs raw counts, but this assay has no 'counts' layer. ",
+      "Choose an assay that carries counts, or switch the test to wilcox/t."))
+  }
+  if (identical(test, "DESeq2") && !pkg_installed("DESeq2")) {
+    plan <- fail(paste0(
+      "Package 'DESeq2' is not installed. Install it from Bioconductor, ",
+      "or switch the test to wilcox/t."))
+  }
+
+  min_cells <- suppressWarnings(as.integer(min_cells))
+  if (is.na(min_cells) || min_cells < 1) min_cells <- 1L
+  profiles <- tab[tab$n_cells >= min_cells, , drop = FALSE]
+  dropped  <- tab[tab$n_cells <  min_cells, , drop = FALSE]
+  plan$profiles <- profiles
+  plan$dropped  <- dropped
+  if (nrow(dropped) > 0) {
+    plan$notes <- c(plan$notes, paste0(
+      nrow(dropped), " sample x group combination(s) have fewer than ", min_cells,
+      " cells and are not profiled (largest omitted: ", max(dropped$n_cells), " cells)."))
+  }
+  if (nrow(profiles) == 0) {
+    return(fail(paste0(
+      "No sample x group combination has at least ", min_cells,
+      " cells. Lower the minimum cells per profile, or check the sample column.")))
+  }
+
+  # Which conditions to compare: all pairs, or everything against one reference.
+  pairs <- if (!is.null(reference) && nzchar(reference) && !identical(reference, "__all__") &&
+               reference %in% testable_levels) {
+    data.frame(case = setdiff(testable_levels, reference), control = reference,
+               stringsAsFactors = FALSE)
+  } else {
+    cmb <- utils::combn(testable_levels, 2)
+    data.frame(case = cmb[1, ], control = cmb[2, ], stringsAsFactors = FALSE)
+  }
+
+  rows <- list()
+  skipped <- character(0)
+  for (k in unique(profiles$cluster)) {
+    sub <- profiles[profiles$cluster == k, , drop = FALSE]
+    for (i in seq_len(nrow(pairs))) {
+      a <- pairs$case[i]; b <- pairs$control[i]
+      sa <- sub[sub$group == a, , drop = FALSE]
+      sb <- sub[sub$group == b, , drop = FALSE]
+      if (nrow(sa) >= 2 && nrow(sb) >= 2) {
+        rows[[length(rows) + 1L]] <- data.frame(
+          cluster = k, case = a, control = b,
+          n_cells_case = sum(sa$n_cells), n_cells_control = sum(sb$n_cells),
+          n_sample_case = nrow(sa), n_sample_control = nrow(sb),
+          stringsAsFactors = FALSE)
+      } else {
+        skipped <- c(skipped, paste0(a, " vs ", b, if (nzchar(k)) paste0(" in ", k)))
+      }
+    }
+  }
+  if (length(skipped) > 0) {
+    plan$notes <- c(plan$notes, paste0(
+      "Skipped ", length(skipped), " comparison(s) without 2 profiled samples on both sides: ",
+      paste(utils::head(skipped, 5), collapse = "; "),
+      if (length(skipped) > 5) " ..." else ""))
+  }
+  if (length(rows) == 0) {
+    return(fail(paste0(
+      "No comparison has at least two profiled samples per group. ",
+      "Raise the number of samples, or lower the minimum cells per profile.")))
+  }
+
+  plan$comparisons <- do.call(rbind, rows)
+  plan$comparisons$label <- paste0(plan$comparisons$case, " vs ", plan$comparisons$control,
+                                   if (use_cluster) paste0("  [", plan$comparisons$cluster, "]") else "")
+  plan$ok <- length(plan$blockers) == 0
+  plan
+}
+
+
+# Sum counts into one profile per sample x condition x cell group and return a
+# Seurat object whose "cells" are those profiles. Idents are "<condition> | <group>"
+# so one comparison addresses every sample of a condition at once.
+pseudobulk_build <- function(obj, assay, sample_col, group_col, cluster_col = NULL,
+                             covariate_col = NULL, min_cells = 1, verbose = FALSE,
+                             cluster_only = NULL) {
+  use_cluster <- !is.null(cluster_col) && nzchar(cluster_col)
+  use_cov     <- !is.null(covariate_col) && nzchar(covariate_col)
+  # Profiles built from a handful of cells are not sample-level replicates, so
+  # the same threshold the plan uses also drops them here. Without this the
+  # minimum only affected the plan and every profile entered the test.
+  min_cells <- suppressWarnings(as.integer(min_cells))
+  if (is.na(min_cells) || min_cells < 1) min_cells <- 1L
+  meta <- obj@meta.data
+  # AggregateExpression() rebuilds the object, and orig.ident on the result is the
+  # joined profile name - so the sample column has to travel under a temporary
+  # name, otherwise the per-sample values are lost.
+  work <- obj
+  tmp_sample <- ".se_pb_sample"
+  work[[tmp_sample]] <- as.character(obj[[sample_col]][[1]])
+  group_by <- c(tmp_sample, group_col, if (use_cluster) cluster_col)
+  pb <- Seurat::AggregateExpression(object = work, assays = assay, group.by = group_by,
+                                    return.seurat = TRUE, verbose = verbose)
+  keys <- colnames(pb)
+  pb[["pb_sample"]]  <- stats::setNames(as.character(pb[[tmp_sample]][[1]]), keys)
+  pb[[tmp_sample]] <- NULL
+  pb[["pb_group"]]   <- stats::setNames(as.character(pb[[group_col]][[1]]), keys)
+  pb[["pb_cluster"]] <- if (use_cluster) {
+    stats::setNames(as.character(pb[[cluster_col]][[1]]), keys)
+  } else {
+    stats::setNames(rep("All cells", length(keys)), keys)
+  }
+  # Seurat labels each profile through CreateCategoryMatrix(), which rewrites
+  # every "_" in the grouping values to "-" (identity names may not contain
+  # underscores). A condition stored as "Peg3_Het" therefore reaches the
+  # pseudobulk metadata as "Peg3-Het", and a lookup built from the raw metadata
+  # values misses it - the 3-D table subscript then stops with "subscript out of
+  # bounds". Both sides of every lookup below use pb_key(), so they always agree.
+  pb_key <- function(x) gsub("_", "-", as.character(x))
+  # A covariate must be a property of the sample (one value per sample), so it is
+  # looked up by sample rather than by profile.
+  if (use_cov) {
+    map <- tapply(as.character(meta[[covariate_col]]), pb_key(meta[[sample_col]]),
+                  function(x) unique(x)[1])
+    pb[["pb_cov"]] <- stats::setNames(
+      as.character(map[pb_key(pb[["pb_sample"]][[1]])]), keys)
+  }
+  pb[["pb_id"]] <- stats::setNames(
+    paste(pb[["pb_group"]][[1]], pb[["pb_cluster"]][[1]], sep = " | "), keys)
+  Seurat::Idents(pb) <- "pb_id"
+  if (min_cells > 1) {
+    # Count cells per profile through one string key: a named vector returns NA
+    # for an entry it does not hold, whereas character subscripting of a
+    # multi-dimensional table raises an error instead of reporting the mismatch.
+    cell_key <- paste(pb_key(meta[[sample_col]]),
+                      pb_key(meta[[group_col]]),
+                      if (use_cluster) pb_key(meta[[cluster_col]]) else "All cells",
+                      sep = "\r")
+    n_by_key <- table(cell_key)
+    prof_key <- paste(pb[["pb_sample"]][[1]], pb[["pb_group"]][[1]],
+                      pb[["pb_cluster"]][[1]], sep = "\r")
+    n_cells <- as.integer(n_by_key[prof_key])
+    n_cells[is.na(n_cells)] <- 0L
+    keep_prof <- keys[n_cells >= min_cells]
+    if (length(keep_prof) == 0) {
+      stop(paste0("No profile has at least ", min_cells,
+                  " cells. Lower the minimum cells per profile."), call. = FALSE)
+    }
+    if (length(keep_prof) < length(keys)) {
+      pb <- pb[, keep_prof]
+    }
+  }
+  # One cell group only: every other group's profiles are dropped after the
+  # minimum-cell filter, so the object handed to the test holds just that group.
+  if (!is.null(cluster_only) && nzchar(cluster_only)) {
+    keep_cl <- as.character(pb[["pb_cluster"]][[1]]) == cluster_only
+    if (!any(keep_cl)) {
+      stop(paste0("Cell group '", cluster_only, "' has no profile in this object."),
+           call. = FALSE)
+    }
+    if (!all(keep_cl)) pb <- pb[, keep_cl]
+  }
+  pb
+}
+
+
+# One sample-level comparison. Returns a data.frame with a `gene` column in
+# front. Thresholds default to 0 because a pseudobulk "cell" is a sample, so the
+# usual per-cell percentages are not on the same scale.
+# Resolve the identity level that actually exists on the pseudobulk object.
+# AggregateExpression()/Idents<- sanitise identity names (underscores become
+# dashes), so a group such as "Peg3_Het" can come back as "Peg3-Het"; matching
+# the raw metadata value would silently fail on such datasets.
+pseudobulk_ident <- function(pb, group, cluster = NULL) {
+  want <- paste(group, if (is.null(cluster) || is.na(cluster)) "All cells" else cluster, sep = " | ")
+  lv <- levels(Seurat::Idents(pb))
+  if (want %in% lv) return(want)
+  alt <- gsub("_", "-", want)
+  if (alt %in% lv) return(alt)
+  norm <- function(x) tolower(gsub("[^a-z0-9]", "", x))
+  hit <- lv[norm(lv) == norm(want)]
+  if (length(hit) == 1) return(hit)
+  stop(sprintf("No pseudobulk profile matches '%s' (available: %s).",
+               want, paste(utils::head(lv, 5), collapse = ", ")), call. = FALSE)
+}
+
+
+# One sample-level comparison. Returns a data.frame with a `gene` column in
+# front. Thresholds default to 0 because a pseudobulk "cell" is a sample, so the
+# usual per-cell percentages are not on the same scale.
+pseudobulk_test <- function(pb, case, control, cluster = NULL, test = "DESeq2",
+                            logfc = 0, min_pct = 0, min_diff_pct = 0) {
+  id_case <- pseudobulk_ident(pb, case, cluster)
+  id_ctrl <- pseudobulk_ident(pb, control, cluster)
+  res <- Seurat::FindMarkers(pb, ident.1 = id_case, ident.2 = id_ctrl,
+                             test.use = test, logfc.threshold = logfc,
+                             min.pct = min_pct, min.diff.pct = min_diff_pct,
+                             verbose = FALSE)
+  res <- as.data.frame(res, stringsAsFactors = FALSE)
+  res$gene <- rownames(res)
+  rownames(res) <- NULL
+  res[, c("gene", setdiff(names(res), "gene")), drop = FALSE]
+}
+
+# A covariate must be constant within a sample: only then can it be attached to
+# the sample-level profiles.
+pseudobulk_covariate_check <- function(meta, sample_col, covariate_col) {
+  if (is.null(meta) || is.null(covariate_col) || !nzchar(covariate_col) ||
+      !covariate_col %in% names(meta)) {
+    return(list(ok = TRUE, msg = NULL))
+  }
+  per <- tapply(as.character(meta[[covariate_col]]), as.character(meta[[sample_col]]),
+                function(x) length(unique(x[!is.na(x)])))
+  bad <- names(per)[per > 1]
+  if (length(bad) > 0) {
+    return(list(ok = FALSE, msg = paste0(
+      "Covariate '", covariate_col, "' varies within sample(s) ",
+      paste(utils::head(bad, 3), collapse = ", "),
+      ". Only sample-level variables (batch, organ, sex, ...) can be used as a covariate.")))
+  }
+  list(ok = TRUE, msg = NULL)
+}
+
+
+# DESeq2 with a covariate. FindMarkers() only accepts a test name, so the model
+# is fitted directly; the returned columns match pseudobulk_test().
+pseudobulk_test_covariate <- function(pb, case, control, cluster = NULL,
+                                      covariate = NULL, logfc = 0, min_pct = 0,
+                                      min_diff_pct = 0, condition_label = "condition") {
+  if (!pkg_installed("DESeq2")) stop("Package 'DESeq2' is not installed.", call. = FALSE)
+  # Name that stands for the condition term in user-facing messages.
+  cond_lb <- condition_label
+  if (is.null(cond_lb) || length(cond_lb) == 0 || is.na(cond_lb) || !nzchar(cond_lb)) {
+    cond_lb <- "condition"
+  }
+  id_case <- pseudobulk_ident(pb, case, cluster)
+  id_ctrl <- pseudobulk_ident(pb, control, cluster)
+  ids  <- as.character(Seurat::Idents(pb))
+  keep <- ids %in% c(id_case, id_ctrl)
+  if (sum(ids == id_case) < 2 || sum(ids == id_ctrl) < 2) {
+    stop("Each side of the comparison needs at least two profiles.", call. = FALSE)
+  }
+  assay  <- Seurat::DefaultAssay(pb)
+  counts <- round(SeuratObject::LayerData(pb, assay = assay, layer = "counts")[, keep, drop = FALSE])
+  grp  <- factor(ifelse(ids[keep] == id_case, "case", "control"), levels = c("control", "case"))
+  coldata <- data.frame(group = grp, row.names = colnames(counts))
+  df_res <- NA_integer_
+  form <- ~ group
+  if (!is.null(covariate) && nzchar(covariate)) {
+    cov <- factor(as.character(pb[["pb_cov"]][[1]])[keep])
+    if (nlevels(cov) < 2) {
+      stop(paste0("Covariate '", covariate, "' has a single level in this comparison."), call. = FALSE)
+    }
+    if (any(table(cov, grp) == 0)) {
+      stop(paste0("Covariate '", covariate,
+                  "' is completely confounded with ", cond_lb, " in this comparison."), call. = FALSE)
+    }
+    coldata$cov <- cov
+    # ~ cov + group costs one parameter per extra covariate level plus one for the
+    # group; with too few profiles DESeq2 cannot estimate dispersion at all.
+    n_par <- (nlevels(cov) - 1) + 2
+    df_res <- nrow(coldata) - n_par
+    if (nrow(coldata) - n_par < 1) {
+      stop(paste0("The model ~ ", covariate, " + ", cond_lb, " needs more samples: ",
+                  nrow(coldata), " profiles for ", n_par, " parameters. ",
+                  "Drop the covariate, or add samples per condition."), call. = FALSE)
+    }
+    form <- ~ cov + group
+  }
+  keep_gene <- Matrix::rowSums(counts) > 0
+  counts <- counts[keep_gene, , drop = FALSE]
+  if (nrow(counts) < 2) stop("No gene has counts in these profiles.", call. = FALSE)
+  dds <- DESeq2::DESeqDataSetFromMatrix(countData = counts, colData = coldata, design = form)
+  dds <- DESeq2::DESeq(dds, quiet = TRUE)
+  res <- DESeq2::results(dds, contrast = c("group", "case", "control"))
+  out <- data.frame(
+    gene = rownames(res),
+    p_val = res$pvalue,
+    avg_log2FC = res$log2FoldChange,
+    pct.1 = rowMeans(counts[, grp == "case", drop = FALSE] > 0),
+    pct.2 = rowMeans(counts[, grp == "control", drop = FALSE] > 0),
+    p_val_adj = res$padj,
+    stringsAsFactors = FALSE)
+  ok <- !is.na(out$p_val) & !is.na(out$avg_log2FC)
+  if (logfc > 0) ok <- ok & abs(out$avg_log2FC) >= logfc
+  if (min_pct > 0) ok <- ok & pmax(out$pct.1, out$pct.2) >= min_pct
+  if (min_diff_pct > 0) ok <- ok & abs(out$pct.1 - out$pct.2) >= min_diff_pct
+  out <- out[ok, , drop = FALSE]
+  out <- out[order(out$p_val), , drop = FALSE]
+  # Fewer than two residual degrees of freedom still runs, but the dispersion -
+  # and with it every p-value - is essentially unidentifiable. Say so instead of
+  # letting the table look authoritative.
+  if (exists("df_res") && !is.na(df_res) && df_res < 2) {
+    attr(out, "df_note") <- paste0(
+      "only ", df_res, " residual degree(s) of freedom for ~ ", covariate,
+      " + ", cond_lb, "; p-values from this model are unreliable. Drop the covariate, ",
+      "or add samples per condition.")
+  }
+  out
+}
 # Remove the scale.data layer from every assay, used by the "Export Data" page
 # to produce a much smaller file when scaled data is not needed downstream.
 # Failures are ignored per assay: an untouched assay only makes the file bigger,
@@ -2391,3 +2822,253 @@ create_resizable_plot_ui <- function(plot_id, initial_width = 800, initial_heigh
   )
 }
 
+
+############################## Conserved markers (M2)
+# Seurat::FindConservedMarkers() runs one "cluster vs the rest of the condition"
+# test per condition and keeps the genes that pass in every condition. The
+# helpers below cover everything that can be decided - and tested - without that
+# call: which clusters can be tested at all, how the per-cluster tables are
+# stitched together, and how the result is described to the user.
+
+# Cell counts per cluster x condition, plus the clusters that can carry a test.
+# A cluster needs at least `min_cells_group` cells in at least two conditions:
+# Seurat skips a condition below that floor, warns "Only a single group was
+# tested" when only one is left (and returns no combined p-value), and fails
+# internally when none is left.
+conserved_check <- function(meta, cluster_col, group_col, idents = NULL,
+                            min_cells_group = 3L) {
+  out <- list(ok = FALSE, blockers = character(0), notes = character(0),
+              counts = NULL, clusters = NULL, testable = character(0),
+              skipped = NULL)
+  fail <- function(msg) {
+    out$blockers <- c(out$blockers, msg)
+    out$ok <- FALSE
+    out
+  }
+  if (is.null(meta) || !is.data.frame(meta)) return(fail("No cell metadata available."))
+  if (is.null(cluster_col) || !nzchar(cluster_col) || !cluster_col %in% names(meta)) {
+    return(fail("Choose a cluster column."))
+  }
+  if (is.null(group_col) || !nzchar(group_col) || !group_col %in% names(meta)) {
+    return(fail("Choose a condition column."))
+  }
+  if (identical(cluster_col, group_col)) {
+    return(fail("The cluster and condition columns are the same; every condition would hold a single cluster."))
+  }
+  min_cells_group <- suppressWarnings(as.integer(min_cells_group))
+  if (is.na(min_cells_group) || min_cells_group < 1) min_cells_group <- 3L
+  cl <- as.character(meta[[cluster_col]])
+  gp <- as.character(meta[[group_col]])
+  keep <- !is.na(cl) & !is.na(gp) & nzchar(cl) & nzchar(gp)
+  if (!any(keep)) return(fail("No cell carries both a cluster and a condition label."))
+  lv <- sort(unique(cl[keep]))
+  if (!is.null(idents) && length(idents) > 0) {
+    lv <- intersect(as.character(idents), lv)
+    if (length(lv) == 0) return(fail("None of the selected clusters exists in this column."))
+  }
+  counts <- as.data.frame(table(cluster = cl[keep], group = gp[keep]),
+                           stringsAsFactors = FALSE)
+  names(counts)[names(counts) == "Freq"] <- "n_cells"
+  counts <- counts[counts$n_cells > 0, , drop = FALSE]
+  out$counts <- counts
+  groups <- sort(unique(counts$group))
+  if (length(groups) < 2) {
+    return(fail(paste0("The condition column '", group_col,
+                       "' has fewer than two levels; conserved markers need at least two conditions.")))
+  }
+  per <- do.call(rbind, lapply(lv, function(k) {
+    n <- counts$n_cells[counts$cluster == k]
+    data.frame(cluster = k,
+               n_groups = sum(n >= min_cells_group),
+               n_cells = sum(n),
+               stringsAsFactors = FALSE)
+  }))
+  per$testable <- per$n_groups >= 2
+  out$clusters <- per
+  out$testable <- per$cluster[per$testable]
+  skipped <- per[!per$testable, , drop = FALSE]
+  if (nrow(skipped) > 0) {
+    out$skipped <- skipped
+    out$notes <- c(out$notes, paste0(
+      nrow(skipped), " cluster(s) have fewer than ", min_cells_group,
+      " cells in two or more conditions and are not tested (",
+      paste(utils::head(skipped$cluster, 8), collapse = ", "),
+      if (nrow(skipped) > 8) ", ..." else "", ")."))
+  }
+  if (length(out$testable) == 0) {
+    return(fail(paste0("No selected cluster has at least ", min_cells_group,
+                       " cells in two conditions. Split the conditions differently, or pick other clusters.")))
+  }
+  out$ok <- length(out$blockers) == 0
+  out
+}
+
+# Names of the conditions behind a FindConservedMarkers() table. Read from the
+# column names instead of assuming an order: Seurat orders the conditions by
+# cell count, not alphabetically. "minimump_p_val" also ends in "_p_val" and has
+# to be excluded explicitly.
+conserved_groups <- function(df) {
+  if (is.null(df) || length(names(df)) == 0) return(character(0))
+  cols <- setdiff(grep("_p_val$", names(df), value = TRUE), "minimump_p_val")
+  sub("_p_val$", "", cols)
+}
+
+# Stitch the per-cluster results into one table. Clusters can come back with
+# different condition columns (a condition Seurat skipped for that cluster), so
+# the union of the columns is taken and the gaps stay NA instead of dropping the
+# row - a gene conserved in the remaining conditions is still informative.
+conserved_bind <- function(parts) {
+  parts <- parts[!vapply(parts, is.null, logical(1))]
+  if (length(parts) == 0) return(data.frame())
+  add <- lapply(names(parts), function(cl) {
+    df <- as.data.frame(parts[[cl]], stringsAsFactors = FALSE, check.names = FALSE)
+    if (nrow(df) == 0) return(NULL)
+    data.frame(gene = rownames(df), cluster = cl, df,
+               check.names = FALSE, stringsAsFactors = FALSE)
+  })
+  add <- add[!vapply(add, is.null, logical(1))]
+  if (length(add) == 0) return(data.frame())
+  cols <- unique(unlist(lapply(add, names), use.names = FALSE))
+  add <- lapply(add, function(d) {
+    for (miss in setdiff(cols, names(d))) d[[miss]] <- NA
+    d[, cols, drop = FALSE]
+  })
+  out <- do.call(rbind, add)
+  rownames(out) <- NULL
+  ord <- if ("minimump_p_val" %in% names(out)) {
+    order(out$minimump_p_val, as.character(out$cluster), na.last = TRUE)
+  } else {
+    order(as.character(out$cluster))
+  }
+  out <- out[ord, , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+# One block of five statistics per condition, then the two combined columns; the
+# number of rows is 5 * length(groups) + 4 and matches the table column for
+# column.
+conserved_column_dict <- function(groups) {
+  groups <- as.character(groups)
+  base <- data.frame(
+    column = c("gene", "cluster"),
+    label = c("Gene", "Cluster"),
+    help = c("Gene symbol", "Cluster these conserved markers belong to"),
+    full = c("Gene symbol.",
+             "The cluster whose markers were tested separately in every condition."),
+    stringsAsFactors = FALSE)
+  per <- lapply(groups, function(g) {
+    data.frame(
+      column = c(paste0(g, "_p_val"), paste0(g, "_avg_log2FC"),
+                 paste0(g, "_pct.1"), paste0(g, "_pct.2"), paste0(g, "_p_val_adj")),
+      label = c(paste0("p-value (", g, ")"),
+                paste0("log2 FC (", g, ")"),
+                paste0("Expressing in cluster (", g, ")"),
+                paste0("Expressing elsewhere (", g, ")"),
+                paste0("Adj. p-value (", g, ")")),
+      help = c(paste0("Cluster vs the rest of ", g),
+               paste0("Average log2 fold change within ", g),
+               paste0("Fractions of cluster cells expressing the gene in ", g),
+               paste0("Fractions of the other cells expressing the gene in ", g),
+               paste0("p-value adjusted within the ", g, " test")),
+      full = c(paste0("p-value of the cluster against the remaining cells of condition ", g, "."),
+               paste0("Average log2 fold change of the cluster against the remaining cells of condition ", g, "."),
+               paste0("Fraction of cells in this cluster expressing the gene, within condition ", g, "."),
+               paste0("Fraction of the other cells of condition ", g, " expressing the gene."),
+               paste0("p-value adjusted within the ", g, " test; it is not corrected across conditions or genes.")),
+      stringsAsFactors = FALSE)
+  })
+  combined <- data.frame(
+    column = c("max_pval", "minimump_p_val"),
+    label = c("Worst condition p-value", "Combined p-value"),
+    help = c("Largest of the per-condition p-values",
+             "metap::minimump combination across conditions"),
+    full = c("The weakest of the per-condition p-values: a marker that is only significant in one condition still has to pass here.",
+             "Combined per-condition p-value computed by metap::minimump (minimum p-value times the number of conditions). It is a combination across conditions, not an FDR correction across genes."),
+    stringsAsFactors = FALSE)
+  do.call(rbind, c(list(base), per, list(combined)))
+}
+
+# Display view for designs with many conditions: per gene, keep the statistics of
+# the condition with the largest log2 fold change, plus the two combined columns.
+conserved_summary_table <- function(df, groups) {
+  if (is.null(df) || nrow(df) == 0) return(df)
+  groups <- as.character(groups)
+  fc_cols <- paste0(groups, "_avg_log2FC")
+  fc_cols <- fc_cols[fc_cols %in% names(df)]
+  if (length(fc_cols) == 0) return(df)
+  # map back through the columns that actually exist: a cluster can miss a
+  # condition that Seurat skipped, so `groups` may be longer than `fc_cols`.
+  fc_groups <- sub("_avg_log2FC$", "", fc_cols)
+  fc <- as.matrix(df[, fc_cols, drop = FALSE])
+  # max.col() has no na.rm in this R version, and a row can be all-NA when a
+  # cluster only has statistics for a skipped condition.
+  best <- vapply(seq_len(nrow(df)), function(i) {
+    vals <- fc[i, ]
+    if (all(is.na(vals))) return(NA_character_)
+    idx <- which.max(replace(vals, is.na(vals), -Inf))
+    fc_groups[idx]
+  }, character(1))
+  out <- data.frame(gene = as.character(df$gene),
+                    cluster = as.character(df$cluster),
+                    best_group = best,
+                    stringsAsFactors = FALSE)
+  pick <- function(suffix) {
+    vapply(seq_len(nrow(df)), function(i) {
+      col <- paste0(best[i], suffix)
+      if (!col %in% names(df)) return(NA_real_)
+      as.numeric(df[[col]][i])
+    }, numeric(1))
+  }
+  out$best_p_val <- pick("_p_val")
+  out$best_avg_log2FC <- pick("_avg_log2FC")
+  out$best_pct.1 <- pick("_pct.1")
+  out$best_pct.2 <- pick("_pct.2")
+  out$best_p_val_adj <- pick("_p_val_adj")
+  if ("max_pval" %in% names(df)) out$max_pval <- df$max_pval
+  if ("minimump_p_val" %in% names(df)) out$minimump_p_val <- df$minimump_p_val
+  out
+}
+
+# Column dictionary for the "summary only" view (10 columns).
+conserved_summary_column_dict <- function() {
+  data.frame(
+    column = c("gene", "cluster", "best_group", "best_p_val", "best_avg_log2FC",
+               "best_pct.1", "best_pct.2", "best_p_val_adj", "max_pval", "minimump_p_val"),
+    label = c("Gene", "Cluster", "Condition shown", "p-value (best condition)",
+              "log2 FC (best condition)", "Expressing in cluster (best condition)",
+              "Expressing elsewhere (best condition)", "Adj. p-value (best condition)",
+              "Worst condition p-value", "Combined p-value"),
+    help = c("Gene symbol", "Cluster these conserved markers belong to",
+             "Condition with the largest log2 fold change for this gene",
+             "p-value in that condition", "Average log2 fold change in that condition",
+             "Fraction of cluster cells expressing the gene in that condition",
+             "Fraction of the other cells expressing the gene in that condition",
+             "Adjusted p-value in that condition",
+             "Largest of all per-condition p-values",
+             "metap::minimump combination across conditions"),
+    full = c("Gene symbol.",
+             "The cluster whose markers were tested separately in every condition.",
+             "Condition whose statistics are shown; the other conditions are still tested and exported in the full table.",
+             "p-value of the cluster against the remaining cells of the shown condition.",
+             "Average log2 fold change in the shown condition.",
+             "Fraction of cells in this cluster expressing the gene in the shown condition.",
+             "Fraction of the other cells of the shown condition expressing the gene.",
+             "p-value adjusted within the shown condition's test; not corrected across conditions.",
+             "The weakest per-condition p-value across all conditions.",
+             "metap::minimump combination; a combination across conditions, not an FDR correction across genes."),
+    stringsAsFactors = FALSE)
+}
+
+# The one-line parameter echo shown above every run button of Find Markers or
+# DEGs. Kept in a single helper so the four panels cannot drift apart in wording,
+# markup or placement.
+deg_params_line <- function(assay, test, logfc, min_pct, min_diff) {
+  div(style = "margin: 0 15px 15px 15px; color: #5C636A; font-size: 12px;",
+      icon("sliders"), " Assay and thresholds come from the Custom Parameters tab: ",
+      tags$b(paste0("assay = ", assay)), ", ",
+      tags$b(paste0("test = ", test)), ", ",
+      tags$b(paste0("logFC >= ", logfc)), ", ",
+      tags$b(paste0("min expressing fraction = ", min_pct)), ", ",
+      tags$b(paste0("min fraction difference = ", min_diff)), ".")
+}

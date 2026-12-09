@@ -217,14 +217,30 @@ param_hints <- function() {
     CellratioPercentColor = "Color of the percentage labels; Automatic picks a contrasting color.",
     CellratioPlotHWRatio = "Height of the plot relative to its width when the plotting area is sized automatically.",
     ClusterMarkersClusterResolution = "Grouping used to define the clusters whose markers are computed.",
+    ClusterMarkersFor = "Which clusters to compute markers for: All clusters tests every cluster against the rest, or pick one cluster to test only that cluster against all other cells. Changing Cluster Resolution resets this to All clusters.",
+    ConservedClusterResolution = "Grouping whose levels are the clusters tested for conserved markers; changing it rebuilds the cluster list and the design check below.",
+    ConservedGroupVar = "Condition column that splits the cells. Each condition is tested on its own, so a marker has to hold in every one of them.",
+    ConservedIdents = "Clusters to test. All clusters are selected by default; a cluster needs at least 3 cells in two conditions, otherwise it is skipped and reported.",
+    ConservedSummaryOnly = "Shown when more than four conditions are selected: the table keeps, per gene, the statistics of the condition with the largest fold change plus the two combined p-values. The downloaded CSV always contains every condition.",
     DEGsAssay = "Assay used for the differential expression test.",
     logfcthreshold = "Minimum log fold change for a gene to be reported.",
     testuse = "Statistical test passed to Seurat (wilcox, t, negbinom, MAST, DESeq2...).",
-    minpct = "Gene must be expressed in at least this fraction of cells in either group.",
+    minpct = "Gene must be expressed in at least this fraction: of cells for the cell-level tests, of sample profiles for the sample-level test.",
     mindiffpct = "Minimum difference in the fraction of expressing cells between the two groups.",
     IntraClusterDEGsCustomizedGroups = "Metadata column that defines the groups being compared.",
     IntraClusterDEGsCustomizedGroupsCase = "Level or levels treated as the case group (positive log fold change).",
     IntraClusterDEGsCustomizedGroupsControl = "Level or levels treated as the control group.",
+    PbSampleCol = "Metadata column that identifies the biological sample (donor, subject or 10X lane); the cells of one sample are summed into one profile.",
+    PbGroupCol = "Metadata column that defines the conditions being compared. Every condition needs at least two samples.",
+    PbClusterCol = "Optional metadata column that splits the comparison by cell group; leave it empty to test all cells together.",
+    PbFor = "Which cell group the sample-level test covers: All cell groups profiles every group separately, or pick one level to test only that group. Only shown when a cell group column is set; changing that column resets this to All cell groups.",
+    PbMinCells = "Profiles with fewer cells than this are dropped and reported; raise it when a sample contributes very few cells.",
+    PbCovariate = "Optional sample-level variable (batch, organ, sex) added to the DESeq2 model alongside the Condition column; it must be constant within each sample.",
+    PbComparisonFilter = "Show one comparison at a time; the table is filtered in the browser and no analysis is re-run.",
+    degs_markers_cluster_filter = "Show one cluster at a time; the table is filtered in the browser and no analysis is re-run.",
+    conserved_cluster_filter = "Show one cluster at a time; the table is filtered in the browser and no analysis is re-run.",
+    PbReference = "Condition the others are compared against, or all pairwise. A positive log2 fold change means higher expression in the case (first) group.",
+    PbTest = "DESeq2 models counts with a negative-binomial GLM and needs raw counts; wilcox and t work on any layer but need roughly five samples per group before anything survives multiple-testing correction.",
     TopGenesClusterResolution = "Grouping used to define the cell groups.",
     TopGenesSelectedClusters = "Which groups to include in the analysis.",
     TopGenesAssay = "Assay whose counts are used.",
@@ -310,9 +326,17 @@ param_option_hints <- function() {
       "By accumulated UMI counts" = "For every group, rank genes by their total UMI counts and return the top N. Answers which genes dominate each group."
     ),
     "degstabbox-container" = c(
-      "Find Markers for All Clusters" = "Compare every group against all other cells and report the marker genes of each group.",
-      "Find DEGs for two groups" = "Compare two groups you define. Cells can be filtered before the comparison.",
-      "Custom Parameters" = "Assay, statistical test, log fold change and expression thresholds used by both analyses."
+      "Cluster Markers" = "Compare every group against all other cells and report the marker genes of each group.",
+      "Conserved Markers" = "Test every cluster on its own in every condition and keep only the genes that pass the thresholds in all of them.",
+      "Two-group DEGs" = "Compare two groups you define. Cells can be filtered before the comparison.",
+      "Custom Parameters" = "Assay, statistical test, log fold change and expression thresholds used by every analysis on this page.",
+      "Sample-level (pseudobulk)" = "Sum the cells of each sample into one profile and test at the sample level, so cells from one donor are not treated as independent replicates."
+    ),
+    "DegsResultTabs" = c(
+      "Cluster Markers" = "Marker genes of every cluster, from the first analysis tab.",
+      "Conserved Markers" = "The conserved marker test from the second analysis tab; every cluster is tested separately in each condition.",
+      "Two-group DEGs" = "The single comparison you set up in the third analysis tab.",
+      "Sample-level (pseudobulk)" = "The sample-level test from the fourth analysis tab; every comparison keeps its own rows."
     ),
     "featurecorrelationtabbox-container" = c(
       "Top correlated pairs" = "Return the top N correlated gene pairs; set N on the right.",
@@ -906,6 +930,7 @@ explorer_body_ui <- function(tab_list){
                                      border: 1px solid #CFE6D6;
                                      border-radius: 8px;
                                      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+                                     margin-bottom: 15px;
                                      margin-left: -15px !important;
                                      margin-right: -15px !important;
                                      width: calc(100% + 30px) !important;
@@ -978,20 +1003,41 @@ explorer_body_ui <- function(tab_list){
                                          style = "margin: 0; color: #047857; font-weight: 600; display: flex; align-items: center; gap: 8px;"
                                        ),
                                        id = "tabset_degs", width = 12,
-                                       tabPanel("Find Markers for All Clusters",
+                                       tabPanel("Cluster Markers",
                                                 div(
                                                   # The tab card already provides the frame, so this panel adds
                                                   # no second fill or border of its own.
                                                   class = "se-section",
-                                                  withSpinner(uiOutput("ClusterMarkersClusterResolution.UI"), proxy.height = "10px")
+                                                  withSpinner(uiOutput("ClusterMarkersClusterResolution.UI"), proxy.height = "10px"),
+                                                  withSpinner(uiOutput("ClusterMarkersFor.UI"), proxy.height = "10px")
                                                 ),
+                                                withSpinner(uiOutput("ClusterMarkersParams.UI"), proxy.height = "10px"),
                                                 div(style = "text-align: center; margin-top: 25px;",
                                                   actionButton("DEGsClusterMarkersAnalysis",
                                                               icon = shiny::icon("magnifying-glass-chart"),
                                                               label = "Analyze",
                                                               class = "btn-primary btn-action")
                                             )),
-                                   tabPanel("Find DEGs for two groups",
+                                   tabPanel("Conserved Markers",
+                                            div(
+                                              class = "se-section",
+                                              h4(icon("layer-group"), "Clusters and conditions", style = "color: #1D4ED8; margin-bottom: 12px; font-weight: 600; display: flex; align-items: center; gap: 8px;"),
+                                              p("Every condition is tested on its own: the cluster against the remaining cells of that condition. Only genes that pass the thresholds in every condition are kept, so a marker that holds in one condition only is not reported as conserved.",
+                                                style = "color: #5C636A; margin-bottom: 15px;"),
+                                              withSpinner(uiOutput("ConservedClusterResolution.UI"), proxy.height = "10px"),
+                                              withSpinner(uiOutput("ConservedGroupVar.UI"), proxy.height = "10px"),
+                                              withSpinner(uiOutput("ConservedIdents.UI"), proxy.height = "10px"),
+                                              withSpinner(uiOutput("ConservedSummaryOnly.UI"), proxy.height = "10px")
+                                            ),
+                                            withSpinner(uiOutput("ConservedPlan.UI"), proxy.height = "10px"),
+                                            withSpinner(uiOutput("ConservedSharedParams.UI"), proxy.height = "10px"),
+                                            div(style = "text-align: center; margin-top: 25px;",
+                                              actionButton("ConservedRun",
+                                                           icon = shiny::icon("shield-halved"),
+                                                           label = "Run conserved markers",
+                                                           class = "btn-primary btn-action")
+                                            )),
+                                   tabPanel("Two-group DEGs",
                                             # Step 1 - Filter Cells
                                             div(
                                               class = "se-section",
@@ -1009,10 +1055,43 @@ explorer_body_ui <- function(tab_list){
                                               withSpinner(uiOutput("IntraClusterDEGsCustomizedGroupsCase.UI"), proxy.height = "10px"),
                                               withSpinner(uiOutput("IntraClusterDEGsCustomizedGroupsControl.UI"), proxy.height = "10px")
                                             ),
+                                            withSpinner(uiOutput("TwoGroupParams.UI"), proxy.height = "10px"),
                                             div(style = "text-align: center; margin-top: 30px;",
                                               actionButton("IntraClusterDEGssAnalysis",
                                                           icon = shiny::icon("magnifying-glass-chart"),
                                                           label = "Analyze",
+                                                          class = "btn-primary btn-action")
+                                            )),
+                                   tabPanel("Sample-level (pseudobulk)",
+                                            div(
+                                              class = "se-section se-pb-split",
+                                              div(
+                                                class = "se-pb-col",
+                                                h4(icon("users"), "Step 1: Samples and conditions", style = "color: #1D4ED8; margin-bottom: 12px; font-weight: 600; display: flex; align-items: center; gap: 8px;"),
+                                                p("Cells are summed into one profile per biological sample before any test, so the sample - not the cell - is the unit of replication. Cells from the same donor are never treated as independent replicates.", style = "color: #5C636A; margin-bottom: 12px;"),
+                                                withSpinner(uiOutput("PbSampleCol.UI"), proxy.height = "10px"),
+                                                withSpinner(uiOutput("PbGroupCol.UI"), proxy.height = "10px"),
+                                                withSpinner(uiOutput("PbClusterCol.UI"), proxy.height = "10px"),
+                                                withSpinner(uiOutput("PbFor.UI"), proxy.height = "10px"),
+                                                numericInput("PbMinCells", "Minimum cells per sample profile:", value = 10, min = 1, step = 1),
+                                                p("Profiles with fewer cells are dropped and reported. Raise this if a sample contributes very few cells to a group.", style = "color: #5C636A; font-size: 12px; margin-bottom: 0;")
+                                              ),
+                                              div(class = "se-pb-divider"),
+                                              div(
+                                                class = "se-pb-col",
+                                                h4(icon("balance-scale"), "Step 2: Comparison and test", style = "color: #BE185D; margin-bottom: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px;"),
+                                                withSpinner(uiOutput("PbReference.UI"), proxy.height = "10px"),
+                                               withSpinner(uiOutput("PbCovariate.UI"), proxy.height = "10px"),
+                                               selectInput("PbTest", "Test (sample level):", choices = c("DESeq2 (needs counts)" = "DESeq2", "wilcox" = "wilcox", "t" = "t"), selected = "DESeq2"),
+                                              ),
+                                            ),
+                                            uiOutput("PbPlan.UI"),
+                                            withSpinner(uiOutput("PbSharedParams.UI"), proxy.height = "10px"),
+                                            div(style = "text-align: center; margin-top: 20px;",
+                                              actionButton("PbRun",
+                                                          icon = shiny::icon("magnifying-glass-chart"),
+                                                          label = "Run sample-level DE",
+                                                          title = "Run the sample-level test on the current design. Each comparison is computed separately and the run can be cancelled after the current one.",
                                                           class = "btn-primary btn-action")
                                             )),
                                    tabPanel("Custom Parameters",
@@ -1025,7 +1104,7 @@ explorer_body_ui <- function(tab_list){
                                                 selectInput("testuse","Test use:", choices = c(wilcox = "wilcox", wilcox_limma = "wilcox_limma",
                                                                                                        T_test = "t", negbinom = "negbinom", poisson = "poisson",
                                                                                                        LR = "LR", MAST = "MAST", DESeq2 = "DESeq2")),
-                                                sliderInput("minpct", label = "Minimum Expression Percentage:", min = 0, max = 1, value = 0.01),
+                                               sliderInput("minpct", label = "Minimum expressing fraction (cells / sample profiles):", min = 0, max = 1, value = 0.01),
                                                 sliderInput("mindiffpct", label = "Minimum Expression Percentage Difference:", min = 0, max = 1, value = 0)
                                               )
                                             ),
@@ -1040,72 +1119,12 @@ explorer_body_ui <- function(tab_list){
                                  ),  # end of col-xs-12 div (tabBox)
 
                                conditionalPanel(
-                                 condition = "!output.DEGs_ready",
+                                 condition = "!output.degs_markers_ready && !output.conserved_ready && !output.degs_twogroup_ready && !output.pb_ready",
                                  div(class = "se-empty-state", style = "margin-left: 15px; margin-right: 15px;",
                                      icon("arrow-down"),
                                      tags$span("Set the options, then click Analyze. Results will appear here."))
                                ),
-                               conditionalPanel(
-                                   condition = "output.DEGs_ready",
-                                   div(style = "margin-top: 15px; margin-left: 15px; margin-right: 15px;",
-                                     fluidRow(
-                                       # Analysis Results - Custom style (left column, accounting for 8/12)
-                                       div(
-                                         class = "col-md-8",
-                                         div(
-                                           class = "box se-card",
-                                           div(
-                                             class = "box-header",
-                                             style = "padding: 14px 20px; border-bottom: 2px solid #3b82f6;",
-                                             div(
-                                               style = "display: flex; align-items: center; gap: 10px;",
-                                               icon("table", style = "color: #1D4ED8; font-size: 18px;"),
-                                               h4(style = "margin: 0; color: #1D4ED8; font-weight: 600;", "Analysis Results")
-                                             )
-                                           ),
-                                           div(
-                                             class = "box-body",
-                                             style = "padding: 20px;",
-                                             uiOutput("degs_run_info"),
-                                             uiOutput("degs_colguide"),
-                                             # Single <table> (no scrollX); scroll on narrow screens.
-                                             div(style = "overflow-x: auto;",
-                                               withSpinner(DT::dataTableOutput('dataset_degs')))
-                                           )
-                                         )
-                                       ),
-                                       # External Links - Custom styles (right column, accounting for 4/12)
-                                       div(
-                                         class = "col-md-4",
-                                         conditionalPanel(
-                                           condition = "output.DEGs_row_selected",
-                                           div(
-                                             class = "box se-card",
-                                             div(
-                                               class = "box-header",
-                                               style = "padding: 14px 20px; border-bottom: 2px solid #10b981;",
-                                               div(
-                                                 style = "display: flex; align-items: center; gap: 10px;",
-                                                 icon("external-link-alt", style = "color: #047857; font-size: 18px;"),
-                                                 h4(style = "margin: 0; color: #047857; font-weight: 600;", "External Links")
-                                               )
-                                             ),
-                                             div(
-                                               class = "box-body",
-                                               style = "padding: 20px;",
-                                               div(
-                                                 style = "margin: 10px 0;",
-                                                 selectInput("selectspecies", "Choose Species:", choices = c("Human" = "human","Mouse" = "mouse","Fly" = "fly"), width = '100%'),
-                                                 selectInput("selectsgenetype", "Choose Feature Types:", choices = c("Symbol" = "Symbol","Ensembl ID" = "Ensembl","Entrez ID" = "EntrezID"), width = '100%'),
-                                                 withSpinner(uiOutput('ExternalLinks.UI'))
-                                               )
-                                             )
-                                           )
-                                         )
-                                       )  # end of col-md-4 div
-                                   )  # end of fluidRow containing Analysis Results and External Links
-                                 )  # end of margin-top div
-                               )  # end of conditionalPanel
+                                degs_results_panel()
                                )  # end of fluidRow containing both Information Box and tabBox
   )  # end of degs tabItem
   tab_list[["topgenes"]] = tabItem(tabName = "topgenes",
@@ -2298,6 +2317,143 @@ explorer_global_css <- function() {
             background: #F3EFE7;
             border-color: #E1DACB;
           }
+          /* Result tables. DataTables' autoWidth = TRUE writes a pixel width
+             taken from the cell contents, so a narrow table was sized to its
+             text (centred in the card instead of spanning it) and a wide one
+             grew past the card and covered the External Links panel. The
+             result tables now render with autoWidth = FALSE, which gives the
+             table 100% of its container; the wrapper is the only element
+             allowed to scroll, so a table can never widen its card. */
+          .se-dt-wrap {
+            width: 100%;
+            max-width: 100%;
+            overflow-x: auto;
+          }
+
+          .se-dt-wrap .dataTables_wrapper {
+            width: 100%;
+          }
+
+          .se-dt-wrap table.dataTable {
+            width: 100% !important;
+            margin-left: 0;
+            margin-right: 0;
+          }
+
+          /* Long unbroken tokens (gene ids, comparison names) wrap instead of
+             pushing a column past the card edge. */
+          .se-dt-wrap table.dataTable th,
+          .se-dt-wrap table.dataTable td {
+            white-space: normal;
+            overflow-wrap: break-word;
+          }
+
+          /* One result card holds the three analyses as tabs. */
+          .se-res-tabs .nav-tabs {
+            border-bottom: 1px solid #D2E2F4;
+            margin-bottom: 16px;
+          }
+
+          .se-res-tabs .nav-tabs > li > a {
+            border: 0;
+            border-bottom: 2px solid transparent;
+            border-radius: 0;
+            background: transparent;
+            color: #5C636A;
+            padding: 8px 0;
+            margin-right: 26px;
+          }
+
+          .se-res-tabs .nav-tabs > li > a:hover,
+          .se-res-tabs .nav-tabs > li > a:focus {
+            background: transparent;
+            border-bottom-color: #bfdbfe;
+            color: #1D4ED8;
+          }
+
+          .se-res-tabs .nav-tabs > li.active > a,
+          .se-res-tabs .nav-tabs > li > a.active,
+          .se-res-tabs .nav-tabs > li.active > a:hover,
+          .se-res-tabs .nav-tabs > li > a.active:hover,
+          .se-res-tabs .nav-tabs > li.active > a:focus,
+          .se-res-tabs .nav-tabs > li > a.active:focus {
+            border: 0;
+            border-bottom: 2px solid #1D4ED8;
+            background: transparent;
+            color: #1D4ED8;
+            font-weight: 600;
+          }
+
+          /* Row count next to a tab label; empty until that analysis has run. */
+          .se-res-tabs .nav-tabs > li > a span {
+            color: #64748b;
+            font-weight: 500;
+          }
+
+          .se-res-tabs .tab-content {
+            padding: 0;
+          }
+
+           /* External Links as one inline toolbar under the result table. It is
+              always present and never changes the table width, so selecting a
+              row or switching species cannot re-lay-out the table above it. */
+           .se-links-bar {
+             display: flex;
+             align-items: flex-end;
+             flex-wrap: wrap;
+             gap: 14px;
+             margin-top: 14px;
+             padding-top: 12px;
+             border-top: 1px solid #D2E2F4;
+             min-height: 74px;
+           }
+
+           .se-links-bar .form-group {
+             margin-bottom: 0;
+           }
+
+           .se-links-bar .se-links-field > label {
+             font-size: 12px;
+             color: #5C636A;
+             margin-bottom: 2px;
+           }
+
+           .se-links-body {
+             flex: 1 1 320px;
+             min-width: 0;
+             min-height: 34px;
+           }
+
+           .se-links-row {
+             display: flex;
+             align-items: center;
+             flex-wrap: wrap;
+             gap: 8px;
+             min-height: 34px;
+           }
+
+           .se-links-gene {
+             color: #374151;
+             margin-right: 4px;
+           }
+
+           /* Row count under the comparison filter: keeps a filtered table from
+              being mistaken for the whole result. */
+           .se-rows-note {
+             font-size: 12px;
+             color: #64748b;
+             margin: 0 0 8px 0;
+           }
+
+           .se-links-hint {
+             color: #64748b;
+             font-size: 13px;
+           }
+
+           .se-links-bar .se-link-btn.btn {
+             padding: 3px 10px;
+             font-size: 12.5px;
+           }
 
           /* Optimize button style */
           .btn {
@@ -2833,6 +2989,38 @@ explorer_global_css <- function() {
             border-top: 0;
           }
   
+          /* Sample-level (pseudobulk): the two steps sit side by side with a
+             dashed rule between them, and stack below the md breakpoint. */
+          .se-pb-split {
+            display: flex;
+            align-items: flex-start;
+            gap: 28px;
+          }
+  
+          .se-pb-split > .se-pb-col {
+            flex: 1 1 0;
+            min-width: 0;
+          }
+  
+          .se-pb-divider {
+            align-self: stretch;
+            border-left: 1px dashed #cbd5e1;
+          }
+  
+          @media (max-width: 991px) {
+            .se-pb-split {
+              flex-direction: column;
+              gap: 16px;
+            }
+  
+            .se-pb-divider {
+              align-self: auto;
+              width: 100%;
+              border-left: 0;
+              border-top: 1px dashed #cbd5e1;
+            }
+          }
+  
           .se-actions {
             display: flex;
             justify-content: center;
@@ -3166,6 +3354,17 @@ explorer_global_scripts <- function() {
           (function() {
             var hints = %s;
             var optionHints = %s;
+            // A tab label can carry a trailing row count, e.g. Cluster Markers
+            // (13,491), so fall back to the longest matching prefix; an exact
+            // option text still wins.
+            function optionHintFor(map, text) {
+              if (map[text]) return map[text];
+              var keys = Object.keys(map).sort(function(a, b) { return b.length - a.length; });
+              for (var i = 0; i < keys.length; i++) {
+                if (text.indexOf(keys[i]) === 0) return map[keys[i]];
+              }
+              return null;
+            }
             function applyOptions() {
               Object.keys(optionHints).forEach(function(id) {
                 var root = document.getElementById(id);
@@ -3174,8 +3373,9 @@ explorer_global_scripts <- function() {
                 root.querySelectorAll('button, label.btn, a').forEach(function(btn) {
                   if (btn.title) return;
                   var text = (btn.textContent || '').trim();
-                  if (map[text]) {
-                    btn.title = map[text];
+                  var hint = optionHintFor(map, text);
+                  if (hint) {
+                    btn.title = hint;
                     btn.style.cursor = 'help';
                   }
                 });
@@ -3383,6 +3583,39 @@ explorer_global_scripts <- function() {
               attributeFilter: ['aria-label', 'role']
             });
           })();
+        ")),
+        # DataTables lays a table out when it is first bound. A table rendered
+        # while its tab was hidden keeps the geometry of a zero-width
+        # container, so re-layout the visible tables whenever a tab is shown.
+        tags$script(HTML("
+          (function() {
+            function adjustVisibleTables() {
+              jQuery('table.dataTable').each(function() {
+                if (!jQuery(this).is(':visible')) return;
+                var api = jQuery(this).DataTable();
+                if (api && api.columns) { api.columns.adjust(); }
+              });
+            }
+            // tabPanel() copies its title into a title= attribute on the pane,
+            // which the browser shows as a hover tooltip. A tab label that
+            // carries the row count contains HTML, so that tooltip would show
+            // raw markup: drop the attribute instead.
+            function dropPaneTitles() {
+              jQuery('.tab-pane[title]').removeAttr('title');
+            }
+            var tries = 0;
+            (function bind() {
+              if (!window.jQuery) {
+                if (tries++ < 50) { window.setTimeout(bind, 100); }
+                return;
+              }
+              jQuery(document).on('shown.bs.tab', function() {
+                window.setTimeout(function() { adjustVisibleTables(); dropPaneTitles(); }, 30);
+              });
+              dropPaneTitles();
+              adjustVisibleTables();
+            })();
+          })();
         "))
   )
 }
@@ -3469,3 +3702,120 @@ ui <-  function(){
 
 
 
+
+# One inline External Links toolbar, always present under the result table. It
+# holds the two database selectors (created once, never re-rendered) and the
+# per-gene links. Sitting below the table means a row selection can never change
+# the table width, and nothing here runs behind a spinner, so clicking a row or
+# switching species does not repaint the table above.
+external_links_bar <- function(prefix, link_id) {
+  div(
+    class = "se-links-bar",
+    div(
+      class = "se-links-field",
+      selectInput(paste0(prefix, "_species"), "Species",
+                  choices = c("Human" = "human", "Mouse" = "mouse", "Fly" = "fly"),
+                  selected = "human", width = "150px")
+    ),
+    div(
+      class = "se-links-field",
+      selectInput(paste0(prefix, "_featuretype"), "Feature type",
+                  choices = c("Symbol" = "Symbol", "Ensembl ID" = "Ensembl",
+                              "Entrez ID" = "EntrezID"),
+                  selected = "Symbol", width = "150px")
+    ),
+    div(class = "se-links-body", uiOutput(link_id))
+  )
+}
+
+# `value` is the store prefix, so a finished run can show its own tab through
+# updateTabsetPanel(). The row count in the label is filled by
+# register_result() and stays empty until that analysis has produced a table.
+degs_result_tab <- function(prefix, label, title, link_id, extra = NULL) {
+  tabPanel(
+    title = tagList(label, textOutput(paste0(prefix, "_tab_n"), inline = TRUE)),
+    value = prefix,
+    conditionalPanel(
+      condition = paste0("!output.", prefix, "_ready"),
+      div(
+        class = "se-empty-state",
+        icon("circle-info"),
+        tags$span(title, " has not been run yet. Set the options in the analysis tabs above, then click Analyze.")
+      )
+    ),
+    conditionalPanel(
+      condition = paste0("output.", prefix, "_ready"),
+      uiOutput(paste0(prefix, "_info")),
+      extra,
+      uiOutput(paste0(prefix, "_guide")),
+      # The wrapper is the only element allowed to scroll sideways, so a wide
+      # table can never widen the card.
+      div(
+        class = "se-dt-wrap",
+        withSpinner(DT::dataTableOutput(paste0("dataset_", prefix)))
+      ),
+      external_links_bar(prefix, link_id)
+    )
+  )
+}
+
+# All three analyses share one results card and are switched by tab. They used
+# to be three stacked cards, so reading the last result always meant scrolling
+# past the first two.
+degs_results_panel <- function() {
+  conditionalPanel(
+    condition = "output.degs_markers_ready || output.conserved_ready || output.degs_twogroup_ready || output.pb_ready",
+    div(
+      class = "col-xs-12",
+      div(
+        style = "margin-top: 0;",
+        div(
+          class = "box se-card",
+          div(
+            class = "box-header",
+            style = "padding: 14px 20px; border-bottom: 2px solid #3b82f6;",
+            div(
+              style = "display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;",
+              div(
+                style = "display: flex; align-items: center; gap: 10px;",
+                icon("table", style = "color: #1D4ED8; font-size: 18px;"),
+                h4(style = "margin: 0; color: #1D4ED8; font-weight: 600;", "Analysis Results")
+              ),
+              tags$small(style = "color: #5C636A;",
+                         "Each analysis keeps its own tab; switching tabs does not re-run anything.")
+            )
+          ),
+          div(
+            class = "box-body",
+            style = "padding: 20px;",
+            div(
+              class = "se-res-tabs",
+              tabsetPanel(
+                id = "DegsResultTabs",
+                type = "tabs",
+                degs_result_tab("degs_markers", "Cluster Markers",
+                                "Cluster Marker Results", "ExternalLinks.UI",
+                                extra = tagList(uiOutput("degs_markers_cluster.UI"),
+                                                uiOutput("degs_markers_rows.UI"))),
+                degs_result_tab("conserved", "Conserved Markers",
+                                "Conserved Marker Results", "ExternalLinks_conserved.UI",
+                                extra = tagList(
+                                  uiOutput("conserved_cluster.UI"),
+                                  uiOutput("conserved_rows.UI"),
+                                  uiOutput("conserved_warnings"),
+                                  uiOutput("ConservedDownload.UI"))),
+                degs_result_tab("degs_twogroup", "Two-group DEGs",
+                                "Two-group DEG Results", "ExternalLinks_twogroup.UI"),
+                degs_result_tab("pb", "Sample-level (pseudobulk)",
+                                "Sample-level Results (pseudobulk)",
+                                "ExternalLinks_pb.UI",
+                                extra = tagList(uiOutput("PbComparison.UI"),
+                                                uiOutput("PbRowsNote.UI")))
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+}

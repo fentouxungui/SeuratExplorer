@@ -126,33 +126,74 @@ editable_mapping_datatable <- function(data, disable_columns, info) {
 # Display metadata for the DEGs table (columns depend on the Seurat test used).
 degs_column_dict <- function() {
   data.frame(
-    column = c("cluster", "gene", "p_val", "p_val_adj",
-               "avg_log2FC", "avg_logFC", "avg_diff", "pct.1", "pct.2"),
-    label = c("Cluster", "Gene", "p-value", "Adj. p-value",
+    column = c("cluster", "comparison", "gene", "p_val", "p_val_adj",
+               "avg_log2FC", "avg_logFC", "avg_diff", "pct.1", "pct.2",
+               "n_sample_case", "n_sample_control"),
+    label = c("Cluster", "Comparison", "Gene", "p-value", "Adj. p-value",
               "log2 FC", "log2 FC (legacy)", "Avg. difference",
-              "Cells in group 1", "Cells in group 2"),
-    help = c("Cluster these markers were computed for",
+              "Cells in group 1", "Cells in group 2",
+              "Samples (case)", "Samples (control)"),
+    help = c("Cluster or cell group these markers were computed for",
+             "case vs control (sample-level analyses only)",
              "Gene symbol",
              "Unadjusted p-value of the test",
              "p-value adjusted for multiple testing",
              "Average log2 fold change between the groups",
              "Average log fold change, as named by older Seurat versions",
              "Average difference in expression between the groups",
-             "Fraction of cells expressing the gene in group 1 (0-1)",
-             "Fraction of cells expressing the gene in group 2 (0-1)"),
+             "Fraction expressing the gene in group 1 (0-1)",
+             "Fraction expressing the gene in group 2 (0-1)",
+             "Biological samples in the case group",
+             "Biological samples in the control group"),
     full = c(
-      "The cluster the markers were computed for (Find Markers for All Clusters).",
+      "The cluster the markers were computed for. In a sample-level analysis this is the cell group the comparison was restricted to, or 'All cells'.",
+      "The two conditions compared in a sample-level (pseudobulk) analysis, written 'case vs control'. A positive log2 fold change means higher in the case (first) group. Empty for cell-level analyses.",
       "Gene symbol.",
       "Raw p-value from the differential expression test, before multiple-testing correction.",
-      "p-value corrected for the number of genes tested (Bonferroni by default). Use this to call significance.",
+      "p-value corrected for the number of genes tested. Use this to call significance.",
       "Average log2 fold change between the two groups. Positive means higher in the first (case) group.",
       "Average log fold change as reported by older Seurat versions; equivalent to avg_log2FC.",
       "Average difference in expression between the groups, reported by tests that do not use a log fold change.",
-      "Fraction of cells with non-zero expression in the first group: the cluster for Find Markers for All Clusters, or the case group for a two-group comparison.",
-      "Fraction of cells with non-zero expression in the comparison group: all other cells for Find Markers for All Clusters, or the control group for a two-group comparison."
+      "Fraction with non-zero expression in the first group: cells for cell-level tests, sample profiles for sample-level tests (0-1).",
+      "Fraction with non-zero expression in the comparison group: cells for cell-level tests, sample profiles for sample-level tests (0-1).",
+      "Number of biological samples contributing to the case group (sample-level analyses only).",
+      "Number of biological samples contributing to the control group (sample-level analyses only)."
     ),
     stringsAsFactors = FALSE
   )
+}
+
+# Same shape as degs_column_dict(), but for the sample-level table: pct.1/pct.2
+# count sample profiles rather than cells, and two sample-count columns are added.
+pb_column_dict <- function() {
+  data.frame(
+    column = c("gene", "cluster", "comparison", "avg_log2FC", "p_val", "p_val_adj",
+               "pct.1", "pct.2", "n_sample_case", "n_sample_control"),
+    label = c("Gene", "Cell group", "Comparison", "log2 FC", "p-value", "Adj. p-value",
+              "Profiles expressing (case)", "Profiles expressing (control)",
+              "Samples (case)", "Samples (control)"),
+    help = c("Gene symbol",
+             "Cell group this comparison was restricted to",
+             "case vs control; positive log2 FC = higher in the case group",
+             "Average log2 fold change between the two conditions",
+             "Unadjusted p-value of the test",
+             "p-value adjusted for multiple testing",
+             "Fraction of case-sample profiles with non-zero expression",
+             "Fraction of control-sample profiles with non-zero expression",
+             "Biological samples in the case group",
+             "Biological samples in the control group"),
+    full = c(
+      "Gene symbol.",
+      "The cell group this comparison was restricted to. 'All cells' when the analysis pooled every cell.",
+      "The two conditions compared, written 'case vs control'. A positive log2 fold change means higher expression in the case (first) group.",
+      "Average log2 fold change between the case and control conditions, computed on the summed sample profiles.",
+      "Raw p-value from the test, before multiple-testing correction.",
+      "p-value corrected for the number of genes tested. Use this to call significance.",
+      "Fraction of case-group sample profiles in which the gene is detected (0-1). This is a fraction of samples, not of cells.",
+      "Fraction of control-group sample profiles in which the gene is detected (0-1). This is a fraction of samples, not of cells.",
+      "Number of biological samples contributing to the case group in this comparison.",
+      "Number of biological samples contributing to the control group in this comparison."),
+    stringsAsFactors = FALSE)
 }
 
 # Display metadata for the Feature Summary table.
@@ -191,6 +232,33 @@ dt_column_artifacts <- function(df, dict) {
       "function(thead){var h=%s;var th=$(thead).find('th');var off=th.length-h.length;th.each(function(i){var k=i-off;if(k>=0&&h[k]){$(this).attr('title',h[k]);}});}",
       js_chr_array(help_text)))
   )
+}
+
+# Display rule shared by every analysis table: a numeric column printed in
+# plain notation keeps at most three decimals. Percentages and p-values have
+# their own formatters (a percentage carries no decimals of its own; a p-value
+# switches to scientific notation instead, see dt_pvalue_render()).
+dt_round_plain <- function(dt, df, columns, digits = 3) {
+  for (col in intersect(columns, names(df))) {
+    if (is.numeric(df[[col]])) {
+      dt <- DT::formatRound(dt, columns = col, digits = digits)
+    }
+  }
+  dt
+}
+
+# p-values: three significant digits, in scientific notation as soon as plain
+# notation would need more than three decimals (0.000012 -> 1.20e-5). Only the
+# display type is formatted, so ordering and filtering still see numbers.
+dt_pvalue_render <- function() {
+  DT::JS("function(data, type, row) {
+    if (type !== 'display' || data === null || data === '') return data;
+    var d = parseFloat(data);
+    if (isNaN(d)) return data;
+    if (d === 0) return '0';
+    if (Math.abs(d) < 1e-3) return d.toExponential(2);
+    return String(parseFloat(d.toFixed(3)));
+  }")
 }
 
 # Collapsible "what do the columns mean" panel for a result table.
@@ -307,6 +375,7 @@ explorer_server <- function(input, output, session, data, verbose=FALSE){
                            'AveragedHeatmapClusterResolution',
                            'RidgeplotClusterResolution',
                            'ClusterMarkersClusterResolution',
+    'ConservedClusterResolution',
                            'TopGenesClusterResolution',
                            'FeatureSummaryClusterResolution',
                            'FeatureCorrelationClusterResolution',
@@ -335,6 +404,32 @@ explorer_server <- function(input, output, session, data, verbose=FALSE){
     })
   })
 
+  # Cluster Markers: what the markers are computed for. "All clusters" keeps the
+  # FindAllMarkers behaviour; a single level restricts the run to that cluster
+  # (ident.1) against the remaining cells (ident.2). The levels follow the
+  # resolution column, and the selector is rebuilt - back to "All clusters" -
+  # whenever that column or the object changes, because cluster "3" of another
+  # resolution describes a different group of cells.
+  output$ClusterMarkersFor.UI <- renderUI({
+    req(data$obj, input$ClusterMarkersClusterResolution)
+    if(verbose){message("SeuratExplorer: preparing ClusterMarkersFor.UI...")}
+    col <- input$ClusterMarkersClusterResolution
+    if (!col %in% colnames(data$obj@meta.data)) return(NULL)
+    vals <- data$obj@meta.data[[col]]
+    lv <- if (is.factor(vals)) {
+      levels(droplevels(vals))
+    } else {
+      sort(unique(as.character(vals[!is.na(vals)])))
+    }
+    lv <- lv[nzchar(lv)]
+    choices <- c(stats::setNames("__all__", "All clusters"),
+                 stats::setNames(lv, lv))
+    # selected = "All clusters" on every rebuild: the levels just changed, and
+    # a cluster label from the previous resolution means a different group.
+    selectInput("ClusterMarkersFor", "For:", choices = choices,
+                selected = "__all__")
+  })
+
   # allowed data slots for each assay in each plot/summary functions
   assay_allowed_slots <- list('FeatureAssay' = isolate(data$assay_slots),
                               # use isolate for in case of error:
@@ -352,7 +447,8 @@ explorer_server <- function(input, output, session, data, verbose=FALSE){
                               'FeatureCorrelationAssay' = c('data'),
                               'FeaturesDataframeAssay'= isolate(data$assay_slots),
                               'GeneclustersAssay' = c('counts', 'data'),
-                              'ModuleScoreAssay' = c('counts', 'data'))
+                              'ModuleScoreAssay' = c('counts', 'data'),
+                              'PbAssay' = c('counts', 'data'))
 
   filter_assay <- function(assay_info, allowed_slots){
     # assay_info is a list contains all slot names for each assay
@@ -2358,7 +2454,14 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
 
 
   ################################ DEGs analysis
-  DEGs <- reactiveValues(degs = NULL, degs_ready = FALSE, run_info = NULL)
+  DEGs <- reactiveValues(degs = NULL, degs_ready = FALSE, run_info = NULL,
+                         warnings = character(0))
+  # Two-group DEGs and sample-level DE keep their own results, so the three
+  # result cards can never overwrite each other.
+  DEGsTwo <- reactiveValues(degs = NULL, degs_ready = FALSE, run_info = NULL,
+                            warnings = character(0))
+  PbRes   <- reactiveValues(degs = NULL, degs_ready = FALSE, run_info = NULL,
+                            warnings = character(0))
 
   # Long computations are executed in chunks (one cluster / one batch of cells
   # per event-loop tick) so pending input is processed in between. A Cancel
@@ -2374,6 +2477,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   observeEvent(input$ClustermarkersCancel, { long_task_state$cancelled <- TRUE }, ignoreInit = TRUE)
   observeEvent(input$TopGenesCancel,       { long_task_state$cancelled <- TRUE }, ignoreInit = TRUE)
   observeEvent(input$TopCorrelationCancel, { long_task_state$cancelled <- TRUE }, ignoreInit = TRUE)
+  observeEvent(input$PbCancel,             { long_task_state$cancelled <- TRUE }, ignoreInit = TRUE)
 
   # Dynamic filter counter for multi-filter in Step 1 (DEGs for two groups)
   degFilterState <- reactiveValues(count = 1)
@@ -2390,8 +2494,15 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     if(verbose){message("SeuratExplorer: preparing DEGsClusterMarkersAnalysis...")}
     cds <- data$obj
     all_clusters <- levels(cds@meta.data[,input$ClusterMarkersClusterResolution])
-    total_clusters <- length(all_clusters)
-    if (total_clusters < 2) {
+    n_groups <- length(all_clusters)
+    # "For:" narrows the run to one cluster: FindMarkers() then contrasts that
+    # cluster with the rest of the cells, so the run has a single step. The
+    # resolution itself still has to define two groups to compare against.
+    cm_for <- input$ClusterMarkersFor
+    single_cluster <- !is.null(cm_for) && length(cm_for) == 1 && nzchar(cm_for) &&
+      !identical(cm_for, "__all__")
+    total_clusters <- if (single_cluster) 1L else n_groups
+    if (n_groups < 2) {
       showModal(modalDialog(
         title = tagList(icon("exclamation-triangle"), "Nothing to compare"),
         tags$div(
@@ -2432,6 +2543,20 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
         FALSE
       })
       if (!isTRUE(prefix_ok)) return()
+      # A single-cluster run uses that cluster as ident.1 and every other cell as
+      # ident.2 (FindMarkers' default), so the loop below makes one step.
+      if (single_cluster) {
+        if (!cm_for %in% as.character(idents_all)) {
+          removeModal()
+          show_error("Cluster markers failed",
+                     paste0("Cluster '", cm_for, "' is not part of resolution '",
+                            cluster_res, "'."),
+                     subtitle = paste0("Choose another cluster in 'For:', or set it ",
+                                       "back to \"All clusters\"."))
+          return()
+        }
+        idents_all <- cm_for
+      }
       total_clusters <- length(idents_all)
 
       long_task_state$cancelled <- FALSE
@@ -2460,17 +2585,19 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
           ))
           return(invisible(NULL))
         }
+        DEGs$warnings <- character(0)
         DEGs$degs <- res
         DEGs$degs_ready <- TRUE
         DEGs$run_info <- run_info_line(
-          "Cluster markers",
           paste(nrow(res), "markers"),
-          paste(length(unique(res$cluster)), "clusters"),
+          if (single_cluster) paste("for: cluster", cm_for) else
+            paste(length(unique(res$cluster)), "clusters"),
           paste("test:", deg_testuse),
           paste("logFC >=", deg_logfc),
           paste("min.pct:", deg_minpct),
           paste("assay:", assay_label(deg_assay, cds)),
           obj = cds)
+        updateTabsetPanel(session, "DegsResultTabs", selected = "degs_markers")
         showNotification(  ui = tagList(
           icon("check-circle", style = "color: #047857; margin-right: 5px;"),
           "Cluster markers ready."
@@ -2542,7 +2669,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     }
   })
 
-  # Part-2: Find DEGs for two groups
+  # Part-2: Two-group DEGs
   # "+" button to add more filter rows (hidden when max reached)
   observeEvent(input$IntraClusterDEGsAddFilter, {
     degFilterState$count <- degFilterState$count + 1
@@ -2738,10 +2865,10 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
           size = "l"
         ))
       } else {
-        DEGs$degs <- result
-        DEGs$degs_ready <- TRUE
-        DEGs$run_info <- run_info_line(
-          "Two-group DEGs",
+        DEGsTwo$warnings <- character(0)
+        DEGsTwo$degs <- result
+        DEGsTwo$degs_ready <- TRUE
+        DEGsTwo$run_info <- run_info_line(
           paste(nrow(result), "genes"),
           paste("case:", paste(input$IntraClusterDEGsCustomizedGroupsCase, collapse = "/")),
           paste("control:", paste(input$IntraClusterDEGsCustomizedGroupsControl, collapse = "/")),
@@ -2749,6 +2876,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
           paste("test:", input$testuse),
           paste("assay:", assay_label(input$DEGsAssay, cds)),
           obj = cds)
+        updateTabsetPanel(session, "DegsResultTabs", selected = "degs_twogroup")
         showNotification(  ui = tagList(
           icon("check-circle", style = "color: #047857; margin-right: 5px;"),
           "Two-group DEGs ready."
@@ -2767,193 +2895,1140 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     updateSliderInput(session, "mindiffpct", value = 0 )
   })
 
+  ################################ Sample-level (pseudobulk) DE
+  # Cells are summed per biological sample before any test, so the sample - not
+  # the cell - is the unit of analysis. The design is described to the user
+  # (PbPlan.UI) before anything runs, and each comparison is computed in its own
+  # later() step so the UI stays responsive and the run can be cancelled.
+
+  # Metadata columns usable as a sample / condition / cell-group column:
+  # character or factor, 2-100 levels, and not a per-cell identifier.
+  pb_meta_cols <- reactive({
+    req(data$obj)
+    meta <- data$obj@meta.data
+    keep <- vapply(meta, function(x) {
+      v <- x[!is.na(x)]
+      if (length(v) == 0) return(FALSE)
+      if (!(is.character(x) || is.factor(x) || is.logical(x))) return(FALSE)
+      n <- length(unique(as.character(v)))
+      n >= 2 && n <= 100 && n < length(v)
+    }, logical(1))
+    names(meta)[keep]
+  })
+
+  output$PbSampleCol.UI <- renderUI({
+    cols <- pb_meta_cols()
+    if (length(cols) == 0) {
+      return(p("No character or factor metadata column can act as a sample column. Add a sample column to the object first.",
+               style = "color: #92400E; font-size: 12px; margin: 0;"))
+    }
+    current <- isolate(input$PbSampleCol)
+    selected <- if (!is.null(current) && current %in% cols) current else cols[1]
+    selectInput("PbSampleCol", "Biological sample column:", choices = cols,
+                selected = selected)
+  })
+
+  output$PbGroupCol.UI <- renderUI({
+    cols <- setdiff(pb_meta_cols(), isolate(input$PbSampleCol))
+    if (length(cols) == 0) return(NULL)
+    current <- isolate(input$PbGroupCol)
+    selected <- if (!is.null(current) && current %in% cols) current else cols[1]
+    selectInput("PbGroupCol", "Condition column:", choices = cols,
+                selected = selected)
+  })
+
+  output$PbClusterCol.UI <- renderUI({
+    pool <- setdiff(pb_meta_cols(), c(isolate(input$PbSampleCol), isolate(input$PbGroupCol)))
+    # selectize drops options whose value is empty, so "None" needs an explicit
+    # sentinel that the server maps back to "no cell-group column".
+    choices <- c(stats::setNames("__none__", "None (all cells together)"),
+                 stats::setNames(pool, pool))
+    current <- isolate(input$PbClusterCol)
+    selected <- if (!is.null(current) && current %in% c("__none__", pool)) current else "__none__"
+    selectInput("PbClusterCol", "Cell group column (optional):", choices = choices,
+                selected = selected)
+  })
+
+  # Which cell group the sample-level test covers. The selector is rendered
+  # only when a cell group column is chosen (the parameter means nothing
+  # without one), and it is rebuilt - back to "All cell groups" - whenever
+  # that column changes, because the levels then describe different groups.
+  output$PbFor.UI <- renderUI({
+    col <- pb_cluster_col(input$PbClusterCol)
+    if (is.null(col)) return(NULL)
+    req(data$obj)
+    if (!col %in% names(data$obj@meta.data)) return(NULL)
+    vals <- data$obj@meta.data[[col]]
+    lv <- if (is.factor(vals)) {
+      levels(droplevels(vals))
+    } else {
+      sort(unique(as.character(vals[!is.na(vals)])))
+    }
+    lv <- lv[nzchar(lv)]
+    # One level would make "all cell groups" and that level the same test.
+    if (length(lv) < 2) return(NULL)
+    choices <- c(stats::setNames("__all__", "All cell groups"),
+                 stats::setNames(lv, lv))
+    selectInput("PbFor", "For:", choices = choices, selected = "__all__")
+  })
+
+  output$PbReference.UI <- renderUI({
+    req(input$PbGroupCol, data$obj)
+    if (!input$PbGroupCol %in% names(data$obj@meta.data)) return(NULL)
+    gp <- data$obj@meta.data[[input$PbGroupCol]]
+    lv <- if (is.factor(gp)) levels(droplevels(gp)) else sort(unique(as.character(gp[!is.na(gp)])))
+    if (length(lv) < 2) return(NULL)
+    current <- isolate(input$PbReference)
+    selected <- if (!is.null(current) && current %in% c(lv, "__all__")) current else lv[1]
+    selectInput("PbReference", "Compare against:",
+                choices = c(stats::setNames(lv, paste0("reference: ", lv)),
+                            stats::setNames("__all__", "all pairwise")),
+                selected = selected)
+  })
+
+  # Everything the run needs, resolved once so the status card and the run
+  # itself can never disagree about the settings.
+  pb_effective <- reactive({
+    req(data$obj, input$PbSampleCol, input$PbGroupCol)
+    # The assay is chosen once, on the Custom Parameters tab, and shared by all
+    # three DEG analyses (the panel echoes it back).
+    assay <- tryCatch(as.character(input$DEGsAssay)[1], error = function(e) NA_character_)
+    if (is.na(assay) || !nzchar(assay)) {
+      assay <- tryCatch(SeuratObject::DefaultAssay(data$obj), error = function(e) NULL)
+    }
+    test <- input$PbTest
+    if (is.null(test) || !nzchar(test)) test <- "DESeq2"
+    as_int <- function(x, default) {
+      x <- suppressWarnings(as.integer(x))
+      if (length(x) != 1 || is.na(x)) default else x
+    }
+    num <- function(x, default) {
+      if (is.null(x) || length(x) != 1 || !is.finite(x)) default else as.numeric(x)
+    }
+    covariate <- pb_cluster_col(input$PbCovariate)
+    if (!is.null(covariate)) test <- "DESeq2"   # a covariate needs the GLM path
+    list(assay = assay, test = test,
+         covariate = covariate,
+         has_counts = assay_has_counts(data$obj, assay),
+         min_cells = as_int(input$PbMinCells, 10L),
+         # Thresholds are shared with the cell-level analyses and set on the
+         # Custom Parameters tab, so every table on this page uses one cut-off.
+         logfc = num(input$logfcthreshold, 0.1),
+         min_pct = num(input$minpct, 0.01),
+         min_diff_pct = num(input$mindiffpct, 0))
+  })
+
+  # "__none__" is the selectInput sentinel used by the optional selectors.
+  pb_cluster_col <- function(x) {
+    if (is.null(x) || length(x) == 0) return(NULL)
+    if (!is.atomic(x) && !is.factor(x)) return(NULL)   # a list is never a column choice
+    x <- tryCatch(as.character(x)[1], error = function(e) NA_character_)
+    if (is.na(x) || !nzchar(x) || identical(x, "__none__")) NULL else x
+  }
+
+  # "__all__" is the "no restriction" sentinel of the For: selectors.
+  pb_for_value <- function(x) {
+    if (is.null(x) || length(x) == 0) return(NULL)
+    if (!is.atomic(x) && !is.factor(x)) return(NULL)
+    x <- tryCatch(as.character(x)[1], error = function(e) NA_character_)
+    if (is.na(x) || !nzchar(x) || identical(x, "__all__")) NULL else x
+  }
+
+  # Optional covariate: only sample-level variables make sense here.
+  output$PbCovariate.UI <- renderUI({
+    pool <- setdiff(pb_meta_cols(), c(isolate(input$PbSampleCol), isolate(input$PbGroupCol),
+                                      isolate(input$PbClusterCol)))
+    choices <- c(stats::setNames("__none__", "None"),
+                 stats::setNames(pool, paste0("covariate: ", pool)))
+    current <- isolate(input$PbCovariate)
+    selected <- if (!is.null(current) && current %in% c("__none__", pool)) current else "__none__"
+    selectInput("PbCovariate", "Covariate (optional):", choices = choices,
+                selected = selected)
+  })
+
+  # Comparison filter above the sample-level table.
+  output$PbComparison.UI <- renderUI({
+    df <- PbRes$degs
+    if (is.null(df) || !"comparison" %in% names(df)) return(NULL)
+    comps <- unique(as.character(df$comparison))
+    if (length(comps) < 2) return(NULL)
+    current <- isolate(input$PbComparisonFilter)
+    # Only reuse a stored comparison when the new result still contains it:
+    # labels change as soon as a cell-group column is used.
+    selected <- if (!is.null(current) && length(current) == 1 &&
+                    as.character(current) %in% c("__all__", comps)) as.character(current) else "__all__"
+    selectInput("PbComparisonFilter", "Show comparison:",
+                choices = c("All comparisons" = "__all__", stats::setNames(comps, comps)),
+                selected = selected,
+                width = "360px")
+  })
+
+  pb_design <- reactive({
+    eff <- pb_effective()
+    cluster_col  <- pb_cluster_col(input$PbClusterCol)
+    cluster_only <- if (is.null(cluster_col)) NULL else pb_for_value(input$PbFor)
+    p <- pseudobulk_plan(meta = data$obj@meta.data,
+                         sample_col = input$PbSampleCol,
+                         group_col = input$PbGroupCol,
+                         cluster_col = cluster_col,
+                         cluster_only = cluster_only,
+                         min_cells = eff$min_cells, test = eff$test,
+                         has_counts = eff$has_counts, reference = input$PbReference)
+    if (!is.null(cluster_only)) {
+      p$notes <- c(paste0("Cell group filter: only '", cluster_only,
+                          "' is profiled and tested; all other groups are excluded."),
+                   p$notes)
+    }
+    if (!is.null(eff$covariate)) {
+      chk <- pseudobulk_covariate_check(data$obj@meta.data, input$PbSampleCol, eff$covariate)
+      if (!isTRUE(chk$ok)) {
+        p$blockers <- c(p$blockers, chk$msg)
+        p$ok <- FALSE
+      } else {
+        # Name the condition column the user actually chose: "~ organ +
+        # Genotype" can be checked against the two dropdowns, "~ organ +
+        # condition" cannot.
+        cond_lb <- as.character(input$PbGroupCol)[1]
+        if (is.na(cond_lb) || !nzchar(cond_lb)) cond_lb <- "condition"
+        p$notes <- c(paste0("Covariate in the model: ~ ", eff$covariate, " + ", cond_lb, "."), p$notes)
+      }
+    }
+    p
+  })
+
+  # Describe the design before anything runs.
+  output$PbPlan.UI <- renderUI({
+    d <- pb_design()
+    box <- function(bg, border, colour, title, lines) {
+      div(style = paste0("background: ", bg, "; border: 1px solid ", border,
+                         "; border-radius: 6px; padding: 10px 12px; margin-top: 12px;"),
+        p(strong(title), style = paste0("margin: 0 0 6px 0; font-size: 12px; color: ", colour, ";")),
+        tags$ul(style = paste0("margin: 0; padding-left: 18px; font-size: 12px; color: ", colour, ";"),
+                lapply(lines, function(x) tags$li(x))))
+    }
+    if (!isTRUE(d$ok)) {
+      return(box("#FEF2F2", "#FCA5A5", "#991B1B", "This design cannot be tested yet",
+                 d$blockers))
+    }
+    spg <- paste(paste0(d$samples_per_group$group, " = ", d$samples_per_group$n_samples,
+                        " samples"), collapse = ", ")
+    out <- list(box("#ECFDF5", "#A7F3D0", "#065F46", "Ready to run",
+                    c(paste0("Profiles (sample x condition",
+                             if (!is.null(pb_cluster_col(input$PbClusterCol))) " x cell group" else "",
+                             "): ", nrow(d$profiles), " of ",
+                             nrow(d$profiles) + if (is.null(d$dropped)) 0L else nrow(d$dropped),
+                             " meet the minimum cell count"),
+                      paste0("Samples per group: ", spg),
+                      paste0("Comparisons: ", nrow(d$comparisons)))))
+    if (length(d$notes) > 0) {
+      out <- c(out, list(box("#FFFBEB", "#FCD34D", "#92400E", "Notes", d$notes)))
+    }
+    tagList(out)
+  })
+
+  observeEvent(input$PbRun, {
+    d <- pb_design()
+    if (!isTRUE(d$ok)) {
+      show_error("Cannot run sample-level DE",
+                 if (length(d$blockers) > 0) d$blockers[1] else "The design is not usable yet.",
+                 subtitle = if (length(d$blockers) > 1) paste(d$blockers[-1], collapse = " ") else NULL)
+      return()
+    }
+
+    # Everything below crosses into later() callbacks, which are NOT reactive
+    # contexts: capture the object, labels and parameters here.
+    eff         <- pb_effective()
+    obj         <- data$obj
+    ds          <- dataset_label(obj)
+    asy         <- eff$assay
+    asy_lb      <- assay_label(asy, obj)
+    test        <- eff$test
+    logfc       <- eff$logfc
+    minpct      <- eff$min_pct
+    mindiff     <- eff$min_diff_pct
+    covariate   <- eff$covariate
+    sample_col  <- input$PbSampleCol
+    group_col   <- input$PbGroupCol
+    # Readable name of the condition column for the run info and the reports;
+    # "~ organ + Genotype" can be checked against the dropdowns.
+    group_lb    <- as.character(input$PbGroupCol)[1]
+    if (is.na(group_lb) || !nzchar(group_lb)) group_lb <- "condition"
+    cluster_col <- pb_cluster_col(input$PbClusterCol)
+    cluster_only <- if (is.null(cluster_col)) NULL else pb_for_value(input$PbFor)
+    comps       <- d$comparisons
+    n_cmp       <- nrow(comps)
+    n_profiles  <- nrow(d$profiles)
+    spg_txt     <- paste(paste0(d$samples_per_group$group, "=", d$samples_per_group$n_samples),
+                         collapse = ", ")
+    design_notes <- d$notes
+
+    long_task_state$cancelled <- FALSE
+    my_seq <- long_task_state$seq + 1L
+    long_task_state$seq <- my_seq
+
+    wait_modal("Sample-level differential expression",
+               detail = paste0("Summing counts into ", n_profiles,
+                               " sample-level profiles, then testing ", n_cmp, " comparison(s)."),
+               note = "Cancel stops the run after the current comparison.",
+               progress_id = "pb_progress", cancel_id = "PbCancel", total = n_cmp)
+
+    pb_obj  <- NULL
+    results <- vector("list", n_cmp)
+    errors  <- character(0)
+    ci      <- 0L
+
+    finish_pb <- function() {
+      removeModal()
+      keep <- !vapply(results, is.null, logical(1))
+      res <- if (any(keep)) do.call(rbind, results[keep]) else NULL
+      if (is.null(res) || nrow(res) == 0) {
+        show_error("No sample-level results",
+                   "No comparison returned a gene with the current thresholds.",
+                   subtitle = if (length(errors) > 0) paste(errors, collapse = " ") else
+                     "Lower the logFC / min.pct thresholds, or check the assay.",
+                   size = "l")
+        return(invisible(NULL))
+      }
+      rownames(res) <- NULL
+      front <- intersect(c("cluster", "comparison", "n_sample_case", "n_sample_control"),
+                         names(res))
+      res <- res[, c(front, setdiff(names(res), front)), drop = FALSE]
+      # Each analysis has its own result card and its own store.
+      PbRes$degs      <- res
+      PbRes$degs_ready <- TRUE
+      PbRes$warnings  <- c(errors, design_notes)
+      PbRes$run_info  <- run_info_line(
+        paste(nrow(res), "genes"),
+        paste0("samples: ", spg_txt),
+        paste0("profiles: ", n_profiles),
+        paste("test:", test),
+        paste("logFC >=", logfc),
+        paste("min.pct:", minpct),
+        paste("assay:", asy_lb),
+        if (!is.null(cluster_only)) paste0("cell group: ", cluster_only),
+        if (!is.null(covariate)) paste0("design: ~ ", covariate, " + ", group_lb),
+        dataset = ds)
+      # Start the new table from every comparison; a label from the previous run
+      # is meaningless once the design changed.
+      updateSelectInput(session, "PbComparisonFilter", selected = "__all__")
+      updateTabsetPanel(session, "DegsResultTabs", selected = "pb")
+      showNotification(ui = tagList(icon("check-circle", style = "color: #047857; margin-right: 5px;"),
+                                    "Sample-level DE ready."),
+                       type = "message", duration = 5)
+      invisible(NULL)
+    }
+
+    step_body <- function() {
+      if (!identical(long_task_state$seq, my_seq)) return(invisible(NULL))
+      if (long_task_state$cancelled) {
+        removeModal()
+        showNotification(ui = tagList(icon("ban", style = "margin-right: 5px;"),
+                                      "Sample-level DE cancelled."),
+                         type = "warning", duration = 5)
+        return(invisible(NULL))
+      }
+      if (is.null(pb_obj)) {
+        built <- tryCatch(pseudobulk_build(obj, asy, sample_col, group_col, cluster_col,
+                                           covariate_col = covariate,
+                                           cluster_only = cluster_only,
+                                           min_cells = eff$min_cells),
+                          error = function(e) e)
+        if (inherits(built, "error")) {
+          removeModal()
+          show_error("Pseudobulk construction failed", conditionMessage(built),
+                     subtitle = paste0("Check that assay '", asy_lb,
+                                       "' still carries the requested layer and that the ",
+                                       "sample / condition columns still exist."))
+          return(invisible(NULL))
+        }
+        pb_obj <<- built
+        shinyjs::html(id = "pb_progress_text",
+                      html = paste0("Profiles built: ", ncol(pb_obj)))
+        later::later(step, 0)
+        return(invisible(NULL))
+      }
+
+      ci <<- ci + 1L
+      if (ci > n_cmp) {
+        finish_pb()
+        return(invisible(NULL))
+      }
+      row <- comps[ci, , drop = FALSE]
+      cmp_cluster <- if (is.null(cluster_col)) NULL else row$cluster
+      out <- tryCatch(
+        if (is.null(covariate)) {
+          pseudobulk_test(pb_obj, row$case, row$control, cluster = cmp_cluster,
+                          test = test, logfc = logfc, min_pct = minpct,
+                          min_diff_pct = mindiff)
+        } else {
+          pseudobulk_test_covariate(pb_obj, row$case, row$control, cluster = cmp_cluster,
+                                    covariate = covariate, logfc = logfc,
+                                    min_pct = minpct, min_diff_pct = mindiff,
+                                    condition_label = group_lb)
+        },
+        error = function(e) e)
+      if (inherits(out, "error")) {
+        errors <<- c(errors, paste0(row$label, ": ", conditionMessage(out)))
+      } else {
+        note <- attr(out, "df_note")
+        if (!is.null(note)) errors <<- c(errors, paste0(row$label, ": ", note))
+        # "All cells" rather than NA: the column then reads as a deliberate
+        # choice instead of a missing value, and the CSV keeps the same schema.
+        out$cluster <- if (is.null(cluster_col)) "All cells" else row$cluster
+        out$comparison <- row$label
+        out$n_sample_case <- row$n_sample_case
+        out$n_sample_control <- row$n_sample_control
+        results[[ci]] <<- out
+      }
+      updateProgressBar(session, id = "pb_progress", value = ci, total = n_cmp)
+      shinyjs::html(id = "pb_progress_text",
+                    html = paste0("Comparison ", ci, " / ", n_cmp, ": ", row$label))
+      later::later(step, 0)
+    }
+    step <- function() shiny::withReactiveDomain(session, step_body())
+    later::later(step, 0)
+  })
+
+  # Notes from the last sample-level run (dropped profiles, skipped comparisons,
+  # per-comparison errors). Rendered inside the shared Analysis Results card and
+  # cleared by the cell-level analyses, so it never describes the wrong table.
+  output$degs_pb_warnings <- renderUI({
+    msgs <- DEGs$warnings
+    if (is.null(msgs) || length(msgs) == 0) return(NULL)
+    div(style = "background: #FFFBEB; border: 1px solid #FCD34D; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px;",
+      p(strong("Notes"), style = "margin: 0 0 4px 0; font-size: 12px; color: #92400E;"),
+      tags$ul(style = "margin: 0; padding-left: 18px; font-size: 12px; color: #92400E;",
+              lapply(msgs, function(x) tags$li(x))))
+  })
+
+  # The sample-level test reuses the thresholds from the Custom Parameters tab;
+  output$PbSharedParams.UI <- renderUI({
+    p <- deg_shared_params()
+    # The sample-level test has its own selector, and a covariate forces the GLM.
+    test <- input$PbTest
+    if (is.null(test) || !length(test) || !nzchar(test)) test <- "DESeq2"
+    if (!is.null(pb_cluster_col(input$PbCovariate))) test <- "DESeq2"
+    deg_params_line(p$assay, test, p$logfc, p$min_pct, p$min_diff_pct)
+  })
   # part-5: output results
   # Provenance block above the result table: timestamp + dataset on the first
   # line, analysis + main parameters indented on the second.
-  output$degs_run_info <- renderUI({
-    run_info_ui(DEGs$run_info)
+  # ---- one result card per analysis -----------------------------------------
+  # Cluster markers, two-group DEGs and sample-level DE each keep their own store,
+  # column dictionary and card, so a run can never overwrite a table that has
+  # different columns or a different meaning for pct.1 / pct.2.
+  ##################################################################
+  # Part-1b: Conserved markers (one test per condition, M2)
+  ##################################################################
+  # Seurat::FindConservedMarkers() tests the cluster against the rest of each
+  # condition separately and keeps the genes that pass in every condition. The
+  # panel only chooses the design (cluster column, condition column, clusters);
+  # assay, test and thresholds come from the Custom Parameters tab, like the
+  # other DEG panels.
+  Conserved <- reactiveValues(degs = NULL, groups = character(0),
+                              run_info = NULL, warnings = character(0))
+
+  # Assay, test and thresholds are shared by every DEG panel and all come from
+  # the Custom Parameters tab; each panel only adds its own design choices.
+  deg_shared_params <- function() {
+    assay <- tryCatch(as.character(input$DEGsAssay)[1], error = function(e) NA_character_)
+    if (length(assay) != 1 || is.na(assay) || !nzchar(assay)) {
+      assay <- tryCatch(DefaultAssay(data$obj), error = function(e) "RNA")
+    }
+    num <- function(x, d) {
+      x <- suppressWarnings(as.numeric(x))
+      if (length(x) != 1 || !is.finite(x)) d else x
+    }
+    test <- input$testuse
+    if (is.null(test) || !length(test) || !nzchar(test)) test <- "wilcox"
+    list(assay = assay, test = as.character(test),
+         logfc = num(input$logfcthreshold, 0.1),
+         min_pct = num(input$minpct, 0.01),
+         min_diff_pct = num(input$mindiffpct, 0))
+  }
+
+  conserved_params <- function() deg_shared_params()
+
+  # Parameter echo above the run buttons of the other two panels: same helper,
+  # so wording, markup and position stay identical to Conserved Markers.
+  output$ClusterMarkersParams.UI <- renderUI({
+    p <- deg_shared_params()
+    deg_params_line(p$assay, p$test, p$logfc, p$min_pct, p$min_diff_pct)
   })
 
-  # Display copy of the DEGs table. FindMarkers() puts the gene symbol in the
-  # row names instead of a `gene` column; promote it so the table always has a
-  # labelled Gene column, and let the column guide describe it.
-  degs_display <- reactive({
-    df <- DEGs$degs
+  output$TwoGroupParams.UI <- renderUI({
+    p <- deg_shared_params()
+    deg_params_line(p$assay, p$test, p$logfc, p$min_pct, p$min_diff_pct)
+  })
+
+  # Condition column: character/factor metadata with 2-12 levels, never the
+  # cluster column itself.
+  output$ConservedGroupVar.UI <- renderUI({
+    req(data$obj, input$ConservedClusterResolution)
+    meta <- data$obj@meta.data
+    ok <- vapply(meta, function(x) {
+      if (!(is.character(x) || is.factor(x))) return(FALSE)
+      n <- length(unique(as.character(x[!is.na(x)])))
+      n >= 2 && n <= 12
+    }, logical(1))
+    cols <- setdiff(names(meta)[ok], input$ConservedClusterResolution)
+    if (length(cols) == 0) {
+      return(tags$p(style = "color: #B91C1C; margin: 8px 0;",
+                    "No condition column with 2-12 levels is available in this object."))
+    }
+    current <- isolate(input$ConservedGroupVar)
+    selected <- if (!is.null(current) && length(current) == 1 && current %in% cols) current else cols[1]
+    selectInput("ConservedGroupVar", "Group by (condition):", choices = cols, selected = selected)
+  })
+
+  # Clusters to test: every level of the chosen resolution, selected by default.
+  output$ConservedIdents.UI <- renderUI({
+    req(data$obj, input$ConservedClusterResolution)
+    col <- input$ConservedClusterResolution
+    if (!col %in% colnames(data$obj@meta.data)) return(NULL)
+    vals <- data$obj@meta.data[[col]]
+    lv <- if (is.factor(vals)) {
+      levels(droplevels(vals))
+    } else {
+      sort(unique(as.character(vals[!is.na(vals)])))
+    }
+    lv <- lv[nzchar(lv)]
+    if (length(lv) == 0) return(NULL)
+    shinyWidgets::pickerInput("ConservedIdents", "Clusters:",
+                              choices = lv, selected = lv, multiple = TRUE,
+                              options = shinyWidgets::pickerOptions(
+                                actionsBox = TRUE, size = 10,
+                                selectedTextFormat = "count > 3"))
+  })
+
+  # The summary view only exists once the conditions outnumber what a reader can
+  # still compare side by side; in that case it is on by default.
+  output$ConservedSummaryOnly.UI <- renderUI({
+    req(data$obj, input$ConservedGroupVar)
+    vals <- data$obj@meta.data[[input$ConservedGroupVar]]
+    n <- length(unique(as.character(vals[!is.na(vals)])))
+    if (n <= 4) return(NULL)
+    checkboxInput("ConservedSummaryOnly",
+                  paste0("Summary only (", n, " conditions: one condition's statistics per gene)"),
+                  value = TRUE)
+  })
+
+  output$ConservedSharedParams.UI <- renderUI({
+    p <- conserved_params()
+    deg_params_line(p$assay, p$test, p$logfc, p$min_pct, p$min_diff_pct)
+  })
+
+  conserved_plan <- reactive({
+    req(data$obj, input$ConservedClusterResolution, input$ConservedGroupVar)
+    chk <- conserved_check(data$obj@meta.data, input$ConservedClusterResolution,
+                           input$ConservedGroupVar, idents = input$ConservedIdents,
+                           min_cells_group = 3L)
+    # metap is a hard requirement of Seurat::FindConservedMarkers(); say so here
+    # rather than letting the call fail once per cluster.
+    if (!isTRUE(requireNamespace("metap", quietly = TRUE))) {
+      # A half-installed package leaves a folder behind, so system.file() alone
+      # would report success while Seurat::FindConservedMarkers() still stops.
+      stale <- nzchar(system.file(package = "metap"))
+      chk$blockers <- c(chk$blockers, paste0(
+        "Package 'metap' is required by Seurat::FindConservedMarkers but cannot be loaded",
+        if (stale) " (a 'metap' folder exists but is not a working install; reinstall it)."
+        else " (install.packages(\"metap\")), then restart SeuratExplorer."))
+      chk$ok <- FALSE
+    }
+    chk
+  })
+
+  output$ConservedPlan.UI <- renderUI({
+    chk <- conserved_plan()
+    ok <- isTRUE(chk$ok)
+    vals <- data$obj@meta.data[[input$ConservedGroupVar]]
+    groups <- sort(unique(as.character(vals[!is.na(vals)])))
+    profiles <- if (is.null(chk$clusters)) 0L else
+      sum(chk$clusters$n_groups[chk$clusters$testable])
+    details <- c(
+      paste0("Clusters to test: ", length(chk$testable)),
+      paste0("Conditions (", length(groups), "): ", paste(groups, collapse = ", ")),
+      paste0("Profiles with >= 3 cells: ", profiles),
+      "Only genes that pass the thresholds in every condition are kept."
+    )
+    div(style = paste0("margin: 0 15px 15px 15px; padding: 12px 14px; border-radius: 6px; ",
+                       if (ok) "background: #ECFDF5; border: 1px solid #A7F3D0;"
+                       else "background: #FEF2F2; border: 1px solid #FECACA;"),
+        div(style = paste0("font-weight: 600; margin-bottom: 6px; color: ",
+                           if (ok) "#047857" else "#B91C1C"),
+            icon(if (ok) "circle-check" else "circle-exclamation"), " ",
+            if (ok) "Ready to run" else "Cannot run yet"),
+        tags$ul(style = "margin: 0 0 0 18px; padding: 0;",
+                lapply(if (ok) details else unique(chk$blockers),
+                       function(x) tags$li(x))),
+        if (ok && length(chk$notes) > 0) {
+          div(style = "margin-top: 8px; color: #92400E;",
+              icon("circle-info"), " ", paste(chk$notes, collapse = " "))
+        }
+    )
+  })
+
+  observe({
+    shinyjs::toggleState("ConservedRun", condition = isTRUE(conserved_plan()$ok))
+  })
+
+  observeEvent(input$ConservedCancel, {
+    long_task_state$cancelled <- TRUE
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$ConservedRun, {
+    chk <- conserved_plan()
+    if (!isTRUE(chk$ok)) {
+      show_error("Conserved markers cannot run yet",
+                 if (length(chk$blockers) > 0) chk$blockers[1] else "The design is not usable.",
+                 subtitle = if (length(chk$blockers) > 1) paste(chk$blockers[-1], collapse = " ") else NULL)
+      return()
+    }
+    # later() callbacks are not reactive contexts: capture everything here.
+    cds <- data$obj
+    ds <- dataset_label(cds)
+    p <- conserved_params()
+    asy <- p$assay
+    asy_lb <- assay_label(asy, cds)
+    testuse <- p$test
+    lfc <- p$logfc
+    minpct <- p$min_pct
+    mindiff <- p$min_diff_pct
+    cluster_col <- input$ConservedClusterResolution
+    group_col <- input$ConservedGroupVar
+    idents <- as.character(chk$testable)
+    skipped <- chk$skipped
+    groups_all <- sort(unique(as.character(cds@meta.data[[group_col]])))
+
+    cds <- tryCatch(join_layers_if_needed(cds, asy), error = function(e) {
+      showNotification("Layers could not be joined; using the first layer.", type = "warning")
+      cds
+    })
+    Idents(cds) <- cluster_col
+
+    long_task_state$cancelled <- FALSE
+    my_seq <- long_task_state$seq + 1L
+    long_task_state$seq <- my_seq
+    wait_modal("Conserved markers",
+               detail = paste0("Testing ", length(idents), " cluster(s) separately in ",
+                               length(groups_all), " condition(s)."),
+               note = "Cancel stops the run after the cluster being tested.",
+               progress_id = "conserved_progress",
+               cancel_id = "ConservedCancel",
+               total = length(idents))
+
+    parts <- vector("list", length(idents))
+    names(parts) <- idents
+    warn_msgs <- character(0)
+    fail_msgs <- character(0)
+    current <- 0L
+
+    finish <- function() {
+      removeModal()
+      degs <- conserved_bind(parts)
+      # parts is pre-allocated per cluster: an empty slot means "no result", so
+      # count the filled ones instead of length(parts).
+      got <- sum(!vapply(parts, is.null, logical(1)))
+      notes <- character(0)
+      if (!is.null(skipped) && nrow(skipped) > 0) {
+        notes <- c(notes, paste0("Not tested (fewer than 3 cells in two conditions): ",
+                                 paste(skipped$cluster, collapse = ", "), "."))
+      }
+      if (is.null(degs) || nrow(degs) == 0) {
+        # Keep the reasons where they can be read again: a modal disappears, and
+        # "empty table" is misleading when every cluster actually errored out.
+        Conserved$warnings <- unique(c(fail_msgs, warn_msgs, notes))
+        if (got == 0 && length(fail_msgs) > 0) {
+          show_error("Conserved markers failed",
+                     fail_msgs[1],
+                     subtitle = if (length(fail_msgs) > 1) {
+                       paste0("Plus ", length(fail_msgs) - 1,
+                              " more cluster(s) with errors; the first one is shown here.")
+                     } else NULL)
+        } else {
+          show_error("No conserved markers",
+                     "Every tested cluster returned an empty table with the current thresholds.",
+                     subtitle = "Lower the log fold change threshold or the minimum expressing fraction, or split the conditions differently.")
+        }
+        return(invisible(NULL))
+      }
+      Conserved$degs <- degs
+      # Local copy: reading Conserved$groups here would be a reactive read from
+      # inside the later() callback, which has no reactive context.
+      groups_used <- conserved_groups(degs)
+      Conserved$groups <- groups_used
+      Conserved$warnings <- unique(c(fail_msgs, warn_msgs, notes))
+      Conserved$run_info <- run_info_line(
+        paste(nrow(degs), "genes"),
+        paste("clusters:", length(unique(as.character(degs$cluster)))),
+        paste("conditions:", paste(groups_used, collapse = ", ")),
+        paste("test:", testuse),
+        paste("logFC >=", lfc),
+        paste("min.pct:", minpct),
+        paste("assay:", asy_lb),
+        dataset = ds)
+      updateTabsetPanel(session, "DegsResultTabs", selected = "conserved")
+      showNotification(paste0("Conserved markers ready: ", nrow(degs), " genes."), type = "message")
+      invisible(NULL)
+    }
+
+    step_body <- function() {
+      if (!identical(long_task_state$seq, my_seq)) return(invisible(NULL))
+      if (isTRUE(long_task_state$cancelled)) {
+        removeModal()
+        showNotification("Conserved markers cancelled.", type = "warning")
+        return(invisible(NULL))
+      }
+      current <<- current + 1L
+      if (current > length(idents)) {
+        finish()
+        return(invisible(NULL))
+      }
+      cl <- idents[current]
+      shinyjs::html("conserved_progress_text",
+                    paste0("Testing cluster ", cl, " (", current, " of ", length(idents), ")"))
+      updateProgressBar(session, id = "conserved_progress",
+                        value = current - 1L, total = length(idents))
+      out <- tryCatch(
+        withCallingHandlers(
+          Seurat::FindConservedMarkers(cds, ident.1 = cl, grouping.var = group_col,
+                                       assay = asy, verbose = FALSE,
+                                       only.pos = TRUE, logfc.threshold = lfc,
+                                       min.pct = minpct, min.diff.pct = mindiff,
+                                       test.use = testuse, min.cells.group = 3),
+          warning = function(w) {
+            warn_msgs <<- c(warn_msgs, paste0("cluster ", cl, ": ", conditionMessage(w)))
+            invokeRestart("muffleWarning")
+          }),
+        error = function(e) e)
+      if (inherits(out, "error")) {
+        fail_msgs <<- c(fail_msgs, paste0("cluster ", cl, ": ", conditionMessage(out)))
+      } else if (!is.null(out) && nrow(out) > 0) {
+        parts[[cl]] <<- out
+      }
+      updateProgressBar(session, id = "conserved_progress",
+                        value = current, total = length(idents))
+      later::later(step, 0)
+    }
+    step <- function() shiny::withReactiveDomain(session, step_body())
+    later::later(step, 0)
+  })
+
+  # Table shown in the results card: the full matrix, or the per-gene summary
+  # when more than four conditions are tested and the summary view is on.
+  conserved_display_df <- function() {
+    degs <- Conserved$degs
+    if (is.null(degs) || nrow(degs) == 0) return(degs)
+    if (!isTRUE(input$ConservedSummaryOnly) || length(Conserved$groups) <= 4) return(degs)
+    conserved_summary_table(degs, Conserved$groups)
+  }
+
+  conserved_dict <- function() {
+    if (isTRUE(input$ConservedSummaryOnly) && length(Conserved$groups) > 4) {
+      conserved_summary_column_dict()
+    } else {
+      conserved_column_dict(Conserved$groups)
+    }
+  }
+
+  degs_display_of <- function(df) {
     if (is.null(df)) return(NULL)
     if (!"gene" %in% names(df) && !is.null(rownames(df))) {
       df <- data.frame(gene = rownames(df), df, check.names = FALSE, stringsAsFactors = FALSE)
       rownames(df) <- NULL
     }
     df
-  })
+  }
 
-  output$degs_colguide <- renderUI({
-    column_guide_ui(degs_display(), degs_column_dict())
-  })
-
-  output$dataset_degs <-  DT::renderDT(server=FALSE,{
-    req(DEGs$degs)
-    if(verbose){message("SeuratExplorer: preparing dataset_degs...")}
-    # Show data
-    if (nrow(DEGs$degs) == 0 | is.null(DEGs$degs)) {
-      showModal(modalDialog(
-        title = tagList(icon("exclamation-triangle"), "No results"),
-        tags$div(
-          tags$p("No gene passed the thresholds."),
-          tags$small(style = "color: #5C636A;", "Relax the logFC or min.pct thresholds, or check the assay on the Custom Parameters tab.")
-        ),
-        footer = modalButton("OK"),
-        easyClose = TRUE,
-        size = "m"
-      ))
-      return(NULL)
-    }else{
-      df <- degs_display()
-      col_art <- dt_column_artifacts(df, degs_column_dict())
-      # Numeric columns read best right-aligned so digits line up down the column.
-      # FindMarkers() may return either avg_log2FC or the legacy avg_logFC/avg_diff,
-      # so the targets are resolved from whichever columns are actually present.
-      num_targets <- match(intersect(c("p_val", "p_val_adj", "avg_log2FC",
-                                       "avg_logFC", "avg_diff", "pct.1", "pct.2"),
-                                     names(df)), names(df)) - 1L
-      data_res <- DT::datatable(df,
-                                extensions = 'Buttons',
-                                selection = "single",
-                                rownames = FALSE,
-                                colnames = col_art$labels,
-                                # A single <table> (no scrollX): the header and body
-                                # share one layout, so they cannot drift apart after
-                                # sorting. Narrow screens scroll the wrapper instead.
-                                options = list(scrollX = FALSE,
-                                               paging = TRUE,
-                                               searching = TRUE,
-                                               autoWidth = TRUE,
-                                               ordering = TRUE,
-                                               dom = 'Bfrtip',
-                                               columnDefs = list(list(className = "dt-right",
-                                                                      targets = num_targets)),
-                                               headerCallback = col_art$header_callback,
-                                               buttons = list('copy',
-                                                              list(extend = 'csv', title = "DEGs"),
-                                                              list(extend = 'excel', title = "DEGs"))))
-      for (acolumn in c("p_val","p_val_adj")) {
-        if (acolumn %in% colnames(df)) {
-          data_res <- DT::formatSignif(data_res, columns = acolumn, digits = 3)
-        }
-      }
-      for (acolumn in c("avg_log2FC", "avg_diff", "avg_logFC")) {
-        if (acolumn %in% colnames(df)) {
-          data_res <- DT::formatRound(data_res, columns = acolumn, digits = 3)
-        }
-      }
-      return(data_res)
+  degs_dt <- function(df, dict, export_name) {
+    col_art <- dt_column_artifacts(df, dict)
+    # Column roles. The cell-level tables use the plain names, the sample-level
+    # table adds n_sample_*, and the conserved table repeats the statistics once
+    # per condition ("<condition>_p_val", "<condition>_pct.1", ...); matching by
+    # pattern keeps a single formatter for all of them.
+    p_cols <- intersect(unique(c("p_val", "p_val_adj", "max_pval", "minimump_p_val",
+                                 grep("_p_val$|_p_val_adj$", names(df), value = TRUE))),
+                        names(df))
+    fc_cols <- intersect(unique(c("avg_log2FC", "avg_logFC", "avg_diff",
+                                  grep("_avg_log2FC$|_avg_logFC$|_avg_diff$", names(df), value = TRUE))),
+                         names(df))
+    pct_cols <- intersect(unique(c("pct.1", "pct.2",
+                                   grep("_pct\\.1$|_pct\\.2$", names(df), value = TRUE))),
+                           names(df))
+    # intersect() first: n_sample_* only exist in the sample-level table, and a
+    # missing name would become an NA target and break DT's columnDefs.
+    num_targets <- match(intersect(unique(c(p_cols, fc_cols, pct_cols,
+                                             "n_sample_case", "n_sample_control")),
+                                   names(df)), names(df)) - 1L
+    # p-values carry their own renderer: three significant digits, scientific
+    # as soon as plain notation would need more than three decimals.
+    p_targets <- match(p_cols, names(df)) - 1L
+    col_defs <- list(list(className = "dt-right", targets = num_targets))
+    if (length(p_targets) > 0) {
+      col_defs <- c(col_defs, list(list(targets = p_targets,
+                                   render = dt_pvalue_render())))
     }
-  })
-
-
-  output$DEGs_row_selected <- reactive({
-    if (!DEGs$degs_ready) {
-      return(FALSE)
-    }else if(is.null(input$dataset_degs_rows_selected)){
-      return(FALSE)
-    }else{
-      return(TRUE)
+    # autoWidth = FALSE gives the table 100% of its container. With autoWidth
+    # TRUE, DataTables wrote a pixel width taken from the cell contents, so a
+    # narrow table shrank to its text and a wide one ran past the card.
+    data_res <- DT::datatable(df,
+                              extensions = 'Buttons',
+                              selection = "single",
+                              rownames = FALSE,
+                              colnames = col_art$labels,
+                              options = list(scrollX = FALSE,
+                                             paging = TRUE,
+                                             searching = TRUE,
+                                             autoWidth = FALSE,
+                                             ordering = TRUE,
+                                             dom = 'Bfrtip',
+                                             columnDefs = col_defs,
+                                             headerCallback = col_art$header_callback,
+                                             buttons = list('copy',
+                                                            list(extend = 'csv', title = export_name),
+                                                            list(extend = 'excel', title = export_name))))
+    # Average log fold change / difference: three decimals, like every plain number.
+    for (acolumn in fc_cols) {
+      if (acolumn %in% colnames(df)) {
+        data_res <- DT::formatRound(data_res, columns = acolumn, digits = 3)
+      }
     }
+    # Fraction of cells / profiles expressing the gene: three decimals at most,
+    # so "Profiles expressing (case)" no longer prints 0.666666666666667.
+    data_res <- dt_round_plain(data_res, df, pct_cols)
+    data_res
+  }
+
+  # Register the provenance, column guide, readiness flag and table for one
+  # result. `prefix` is also the id suffix used by the UI cards.
+  #
+  # `get_raw` is the unfiltered store, `get_df` what the table displays. Keeping
+  # them apart matters: a display filter must never make a finished analysis look
+  # like it produced nothing, so readiness and the tab count read the raw store.
+  register_result <- function(prefix, get_df, get_info, dict_fun, export_name,
+                              get_raw = get_df, empty_title = "No results",
+                              empty_text = "No gene passed the thresholds.",
+                              empty_hint = "Relax the thresholds on the Custom Parameters tab, or check the assay.") {
+    output[[paste0(prefix, "_info")]] <- renderUI({
+      run_info_ui(get_info(), one_line = TRUE)
+    })
+    output[[paste0(prefix, "_guide")]] <- renderUI({
+      column_guide_ui(degs_display_of(get_raw()), dict_fun())
+    })
+    output[[paste0(prefix, "_ready")]] <- reactive({
+      df <- get_raw()
+      !is.null(df) && nrow(df) > 0
+    })
+    outputOptions(output, paste0(prefix, "_ready"), suspendWhenHidden = FALSE)
+    # Row count in the label of this analysis' tab in the shared results card:
+    # empty until the analysis has produced a table.
+    output[[paste0(prefix, "_tab_n")]] <- renderText({
+      df <- get_raw()
+      if (is.null(df) || nrow(df) == 0) return("")
+      paste0(" (", format(nrow(df), big.mark = ",", trim = TRUE), ")")
+    })
+    outputOptions(output, paste0(prefix, "_tab_n"), suspendWhenHidden = FALSE)
+    output[[paste0("dataset_", prefix)]] <- DT::renderDT(server = FALSE, {
+      raw <- degs_display_of(get_raw())
+      req(raw)
+      if (verbose) { message("SeuratExplorer: preparing dataset_", prefix, "...") }
+      if (nrow(raw) == 0) {
+        showModal(modalDialog(
+          title = tagList(icon("exclamation-triangle"), empty_title),
+          tags$div(
+            tags$p(empty_text),
+            tags$small(style = "color: #5C636A;", empty_hint)
+          ),
+          footer = modalButton("OK"),
+          easyClose = TRUE,
+          size = "m"
+        ))
+        return(NULL)
+      }
+      # A display filter can still leave nothing to show. That is not an empty
+      # result, so it renders as an empty table (with the row note above it)
+      # instead of a modal claiming the analysis found nothing.
+      degs_dt(degs_display_of(get_df()), dict_fun(), export_name)
+    })
+  }
+
+  # ---- Cluster filter above the cell-level tables ---------------------------
+  # Same idea as the sample-level "Show comparison" filter: one dropdown that
+  # narrows the displayed rows, plus a "Showing X of Y" note so a filtered table
+  # can never pass for the whole result. Nothing is recomputed: readiness, the
+  # tab count and the column guide keep reading the full store.
+
+  # Cluster levels in the order they should be offered. Numeric ids sort
+  # numerically, so the list reads 0, 1, 2, 10 instead of 0, 1, 10, 2.
+  deg_cluster_levels <- function(df) {
+    if (is.null(df) || nrow(df) == 0 || !"cluster" %in% names(df)) return(character(0))
+    vals <- unique(as.character(df$cluster))
+    vals <- vals[!is.na(vals) & nzchar(vals)]
+    if (length(vals) == 0) return(character(0))
+    num <- suppressWarnings(as.numeric(vals))
+    if (!anyNA(num)) vals[order(num)] else sort(vals)
+  }
+
+  # The "__all__" sentinel and its validation are those of the For: selectors.
+  deg_cluster_choice <- function(x) pb_for_value(x)
+
+  # Rows whose cluster matches the current choice of `input_id`. A choice left
+  # over from an earlier run (another clustering, another resolution) is ignored
+  # rather than applied, so a stale value can never blank a finished table.
+  deg_cluster_table <- function(df, input_id) {
+    if (is.null(df) || !"cluster" %in% names(df)) return(df)
+    sel <- deg_cluster_choice(input[[input_id]])
+    if (is.null(sel)) return(df)
+    vals <- as.character(df$cluster)
+    if (!sel %in% vals) return(df)
+    df[!is.na(vals) & vals == sel, , drop = FALSE]
+  }
+
+  # Only offered when the result really spans several clusters.
+  deg_cluster_ui <- function(input_id, df) {
+    levs <- deg_cluster_levels(df)
+    if (length(levs) < 2) return(NULL)
+    current <- isolate(input[[input_id]])
+    selected <- if (!is.null(current) && length(current) == 1 &&
+                    as.character(current) %in% c("__all__", levs)) as.character(current) else "__all__"
+    selectInput(input_id, "Show cluster:",
+                choices = c("All clusters" = "__all__", stats::setNames(levs, levs)),
+                selected = selected,
+                width = "360px")
+  }
+
+  # Mirrors PbRowsNote.UI: a filtered table must never look like the whole
+  # result. `all_rows` is the unfiltered table, `shown_rows` what is rendered.
+  deg_cluster_rows_note <- function(all_rows, shown_rows, input_id) {
+    if (is.null(all_rows) || nrow(all_rows) == 0) return(NULL)
+    total <- nrow(all_rows)
+    shown <- if (is.null(shown_rows)) 0L else nrow(shown_rows)
+    sel <- deg_cluster_choice(input[[input_id]])
+    fmt <- function(x) format(x, big.mark = ",", trim = TRUE)
+    if (is.null(sel) || shown >= total) {
+      return(tags$div(class = "se-rows-note",
+                      paste0("Showing all ", fmt(total), " rows.")))
+    }
+    tags$div(class = "se-rows-note",
+             paste0("Showing ", fmt(shown), " of ", fmt(total),
+                    " rows \u00b7 cluster ", sel))
+  }
+
+  # Wire the filter for one result and return the data frame its table renders.
+  # `get_display` is what the table would show with no filter: the conserved
+  # table can switch to its per-gene summary view, so it cannot read the raw
+  # store here.
+  register_cluster_filter <- function(prefix, get_display) {
+    input_id <- paste0(prefix, "_cluster_filter")
+    output[[paste0(prefix, "_cluster.UI")]] <- renderUI({
+      deg_cluster_ui(input_id, get_display())
+    })
+    output[[paste0(prefix, "_rows.UI")]] <- renderUI({
+      all_rows <- get_display()
+      deg_cluster_rows_note(all_rows, deg_cluster_table(all_rows, input_id), input_id)
+    })
+    function() deg_cluster_table(get_display(), input_id)
+  }
+
+  degs_markers_filtered <- register_cluster_filter("degs_markers", function() DEGs$degs)
+  conserved_filtered   <- register_cluster_filter("conserved",    conserved_display_df)
+
+  # get_raw is the unfiltered store: the tab count and readiness must not follow
+  # the display filter.
+  register_result("degs_markers",  degs_markers_filtered,  function() DEGs$run_info,
+                  degs_column_dict, "ClusterMarkers",
+                  get_raw = function() DEGs$degs)
+  register_result("degs_twogroup", function() DEGsTwo$degs, function() DEGsTwo$run_info,
+                  degs_column_dict, "TwoGroupDEGs")
+
+  # The sample-level table can span many comparisons; the filter above the table
+  # narrows the display without recomputing anything.
+  pb_table_df <- function() {
+    df <- PbRes$degs
+    if (is.null(df) || !"comparison" %in% names(df)) return(df)
+    sel <- tryCatch(as.character(input$PbComparisonFilter)[1], error = function(e) NA_character_)
+    if (is.na(sel) || !nzchar(sel) || identical(sel, "__all__")) return(df)
+    # A selection made on an earlier run can name a comparison that no longer
+    # exists - labels gain a "  [cluster]" suffix as soon as a cell-group column
+    # is used. Fall back to every row, so a stale choice can never turn a
+    # finished analysis into an empty table.
+    if (!sel %in% as.character(df$comparison)) return(df)
+    df[as.character(df$comparison) == sel, , drop = FALSE]
+  }
+
+  # "Showing X of Y rows" under the comparison filter, so a filtered table can
+  # never be mistaken for the whole result.
+  output$PbRowsNote.UI <- renderUI({
+    raw <- PbRes$degs
+    if (is.null(raw) || nrow(raw) == 0) return(NULL)
+    shown <- pb_table_df()
+    sel <- tryCatch(as.character(input$PbComparisonFilter)[1], error = function(e) NA_character_)
+    fmt <- function(x) format(x, big.mark = ",", trim = TRUE)
+    if (is.null(shown) || nrow(shown) == nrow(raw) ||
+        is.na(sel) || !nzchar(sel) || identical(sel, "__all__")) {
+      return(tags$div(class = "se-rows-note", paste0("Showing all ", fmt(nrow(raw)), " rows.")))
+    }
+    tags$div(class = "se-rows-note",
+             paste0("Showing ", fmt(nrow(shown)), " of ", fmt(nrow(raw)),
+                    " rows \u00b7 ", sel))
   })
 
-  outputOptions(output, 'DEGs_row_selected', suspendWhenHidden=FALSE)
+  register_result("pb",            pb_table_df,             function() PbRes$run_info,
+                  pb_column_dict,   "SampleLevelDE",
+                  get_raw = function() PbRes$degs,
+                  empty_title = "No rows to show",
+                  empty_text = "The sample-level table has no rows for the current selection.",
+                  empty_hint = "Set 'Show comparison' back to All comparisons, or re-run with looser thresholds.")
+
+  register_result("conserved",   conserved_filtered,     function() Conserved$run_info,
+                  conserved_dict,   "ConservedMarkers",
+                  get_raw = function() Conserved$degs,
+                  empty_title = "No conserved markers",
+                  empty_text = "No gene passed the thresholds in every condition.",
+                  empty_hint = "Lower the log fold change threshold or the minimum expressing fraction, or split the conditions differently.")
 
   db <- SeuratExplorer::GenesDB
 
-  output$ExternalLinks.UI <- renderUI({
-    row_count <- input$dataset_degs_rows_selected
-    if ('gene' %in% colnames(DEGs$degs)) {
-      selected.gene <- DEGs$degs[row_count, 'gene']
-    }else{
-      selected.gene <- rownames(DEGs$degs)[row_count]
+  # External gene links for the row selected in any of the three result tables.
+  # Rendered as one inline row inside the toolbar under the table: no spinner
+  # (the lookup is in-memory) and a constant footprint, so neither a row
+  # selection nor a species switch repaints the table.
+  external_links_ui <- function(selected.gene, species = "human", sgenetype = "Symbol") {
+    if (is.null(selected.gene) || length(selected.gene) == 0 || is.na(selected.gene)) {
+      return(tags$span(class = "se-links-hint",
+                       "Click a row in the table to see external links for that gene."))
     }
-    selected.db <- db[[input$selectspecies]]
-    if (!selected.gene %in% selected.db[,input$selectsgenetype]) {
-      return(renderText("This gene is not in the selected database. Check the species and feature type above."))
+    selected.db <- db[[species]]
+    if (is.null(selected.db) || !sgenetype %in% names(selected.db)) {
+      return(tags$span(class = "se-links-hint",
+                       paste0("The ", species, " database has no '", sgenetype,
+                              "' identifiers to build links from.")))
+    }
+    hits <- selected.db[selected.db[, sgenetype] == selected.gene, , drop = FALSE]
+    if (nrow(hits) == 0) {
+      return(tags$span(class = "se-links-hint",
+                       paste0("'", selected.gene, "' is not in the ", species,
+                              " database for the selected feature type.")))
     }
 
-    external_links <- h4(paste0('Gene Selected: ', selected.gene))
-    if (input$selectspecies == "human") {
+    ids_of <- function(col) {
+      if (!col %in% names(hits)) return(character(0))
+      out <- as.character(hits[[col]])
+      unique(out[!is.na(out) & nzchar(out)])
+    }
+    link <- function(label, url) {
+      shiny::a(label, class = "btn btn-primary btn-sm se-link-btn",
+               target = "_blank", rel = "noopener noreferrer", href = url)
+    }
+
+    links <- list()
+    if (identical(species, "human")) {
       # GeneCards
-      unique_ids <- unique(c(na.omit(selected.db[selected.db[,input$selectsgenetype] == selected.gene,][,'Symbol'])))
-      for (id in unique_ids) {
-        external_links <- paste0(external_links,
-                                 shiny::a(h4("GeneCards", class = "btn btn-primary" , style = "font-weight:600"),
-                                          target = "_blank",
-                                          href = paste0("https://www.genecards.org/cgi-bin/carddisp.pl?gene=", id)))
-      }
+      links <- c(links, lapply(ids_of("Symbol"), function(id)
+        link("GeneCards", paste0("https://www.genecards.org/cgi-bin/carddisp.pl?gene=", id))))
       # Ensembl
-      unique_ids <- unique(c(na.omit(selected.db[selected.db[,input$selectsgenetype] == selected.gene,][,'Ensembl'])))
-      for (id in unique_ids) {
-        external_links <- paste0(external_links,
-                                 shiny::a(h4("Ensembl", class = "btn btn-primary" , style = "font-weight:600"),
-                                          target = "_blank",
-                                          href = paste0("http://www.ensembl.org/Homo_sapiens/geneview?gene=", id)))
-      }
+      links <- c(links, lapply(ids_of("Ensembl"), function(id)
+        link("Ensembl", paste0("http://www.ensembl.org/Homo_sapiens/geneview?gene=", id))))
       # HGNC
-      unique_ids <- unique(c(na.omit(selected.db[selected.db[,input$selectsgenetype] == selected.gene,][,'HGNC'])))
-      for (id in unique_ids) {
-        external_links <- paste0(external_links,
-                                 shiny::a(h4("HGNC", class = "btn btn-primary" , style = "font-weight:600"),
-                                          target = "_blank",
-                                          href = paste0("https://www.genenames.org/data/gene-symbol-report/#!/hgnc_id/", id)))
-      }
-    }else if(input$selectspecies == "mouse"){
-      unique_ids <- unique(c(na.omit(selected.db[selected.db[,input$selectsgenetype] == selected.gene,][,'Ensembl'])))
+      links <- c(links, lapply(ids_of("HGNC"), function(id)
+        link("HGNC", paste0("https://www.genenames.org/data/gene-symbol-report/#!/hgnc_id/", id))))
+    } else if (identical(species, "mouse")) {
       # MGI
-      for (id in unique_ids) {
-        external_links <- paste0(external_links,
-                                 shiny::a(h4("MGI", class = "btn btn-primary" , style = "font-weight:600"),
-                                          target = "_blank",
-                                          href = paste0("https://www.informatics.jax.org/marker/", id)))
-      }
+      links <- c(links, lapply(ids_of("MGI"), function(id)
+        link("MGI", paste0("https://www.informatics.jax.org/marker/", id))))
       # Ensembl
-      for (id in unique_ids) {
-        external_links <- paste0(external_links,
-                                 shiny::a(h4("Ensembl", class = "btn btn-primary" , style = "font-weight:600"),
-                                          target = "_blank",
-                                          href = paste0("http://www.ensembl.org/Mus_musculus/geneview?gene=", id)))
-      }
-    }else if (input$selectspecies == "fly") {
-      unique_ids <- unique(c(na.omit(selected.db[selected.db[,input$selectsgenetype] == selected.gene,][,'Ensembl'])))
-      # flybase
-      for (id in unique_ids) {
-        external_links <- paste0(external_links,
-                                 shiny::a(h4("FlyBase", class = "btn btn-primary" , style = "font-weight:600"),
-                                          target = "_blank",
-                                          href = paste0("https://flybase.org/reports/", id)))
-      }
+      links <- c(links, lapply(ids_of("Ensembl"), function(id)
+        link("Ensembl", paste0("http://www.ensembl.org/Mus_musculus/geneview?gene=", id))))
+    } else if (identical(species, "fly")) {
+      # FlyBase
+      links <- c(links, lapply(ids_of("Ensembl"), function(id)
+        link("FlyBase", paste0("https://flybase.org/reports/", id))))
       # Ensembl
-      for (id in unique_ids) {
-        external_links <- paste0(external_links,
-                                 shiny::a(h4("Ensembl", class = "btn btn-primary" , style = "font-weight:600"),
-                                          target = "_blank",
-                                          href = paste0("https://www.ensembl.org/Drosophila_melanogaster/Gene/Summary?db=core;g=", id)))
-      }
+      links <- c(links, lapply(ids_of("Ensembl"), function(id)
+        link("Ensembl", paste0("https://www.ensembl.org/Drosophila_melanogaster/Gene/Summary?db=core;g=", id))))
     }
     # NCBI EntrezID
-    unique_ids <- unique(c(na.omit(selected.db[selected.db[,input$selectsgenetype] == selected.gene, 'EntrezID'])))
-    for (id in unique_ids) {
-      external_links <- paste0(external_links,
-                               shiny::a(h4("NCBI", class = "btn btn-primary" , style = "font-weight:600"),
-                                        target = "_blank",
-                                        href = paste0("https://www.ncbi.nlm.nih.gov/gene/?term=", id)))
-    }
-    # NCBI EntrezID
-    unique_ids <- unique(c(na.omit(selected.db[selected.db[,input$selectsgenetype] == selected.gene, 'UniProt'])))
-    for (id in unique_ids) {
-      external_links <- paste0(external_links,
-                               shiny::a(h4("UniProt", class = "btn btn-primary" , style = "font-weight:600"),
-                                        target = "_blank",
-                                        href = paste0("https://www.uniprot.org/uniprotkb/", id, "/entry")))
-    }
-    HTML(external_links)
+    links <- c(links, lapply(ids_of("EntrezID"), function(id)
+      link("NCBI", paste0("https://www.ncbi.nlm.nih.gov/gene/?term=", id))))
+    # UniProt
+    links <- c(links, lapply(ids_of("UniProt"), function(id)
+      link("UniProt", paste0("https://www.uniprot.org/uniprotkb/", id, "/entry"))))
+
+    div(
+      class = "se-links-row",
+      tags$span(class = "se-links-gene", "Gene: ", tags$b(selected.gene)),
+      if (length(links) == 0) {
+        tags$span(class = "se-links-hint", "No identifier available for this gene.")
+      } else {
+        links
+      }
+    )
+  }
+
+  gene_of <- function(df, sel) {
+    df <- degs_display_of(df)
+    if (is.null(df) || is.null(sel) || nrow(df) < sel) return(NA_character_)
+    as.character(df[sel, "gene"])
+  }
+
+  # Row indices refer to the table as filtered, so the lookup reads the same
+  # data frame the table renders; the raw store would name another gene.
+  output$ExternalLinks.UI <- renderUI({
+    external_links_ui(gene_of(degs_markers_filtered(), input$dataset_degs_markers_rows_selected),
+                      if (is.null(input$degs_markers_species)) "human" else input$degs_markers_species,
+                      if (is.null(input$degs_markers_featuretype)) "Symbol" else input$degs_markers_featuretype)
   })
+  output$ExternalLinks_twogroup.UI <- renderUI({
+    external_links_ui(gene_of(DEGsTwo$degs, input$dataset_degs_twogroup_rows_selected),
+                      if (is.null(input$degs_twogroup_species)) "human" else input$degs_twogroup_species,
+                      if (is.null(input$degs_twogroup_featuretype)) "Symbol" else input$degs_twogroup_featuretype)
+  })
+  output$ExternalLinks_pb.UI <- renderUI({
+    external_links_ui(gene_of(pb_table_df(), input$dataset_pb_rows_selected),
+                      if (is.null(input$pb_species)) "human" else input$pb_species,
+                      if (is.null(input$pb_featuretype)) "Symbol" else input$pb_featuretype)
+  })
+  output$ExternalLinks_conserved.UI <- renderUI({
+    external_links_ui(gene_of(conserved_filtered(), input$dataset_conserved_rows_selected),
+                      if (is.null(input$conserved_species)) "human" else input$conserved_species,
+                      if (is.null(input$conserved_featuretype)) "Symbol" else input$conserved_featuretype)
+  })
+
+  # Clusters that Seurat skipped, and any cluster whose test failed: reported
+  # above the table instead of failing the whole run.
+  output$conserved_warnings <- renderUI({
+    msgs <- Conserved$warnings
+    if (is.null(msgs) || length(msgs) == 0) return(NULL)
+    div(style = paste0("margin: 0 0 12px 0; padding: 10px 12px; background: #FFFBEB;",
+                       " border: 1px solid #FDE68A; border-radius: 6px;"),
+        div(style = "font-weight: 600; color: #92400E; margin-bottom: 4px;",
+            icon("circle-info"), " Notes for this run"),
+        tags$ul(style = "margin: 0 0 0 18px; padding: 0; color: #92400E;",
+                lapply(utils::head(msgs, 40), function(m) tags$li(m))),
+        if (length(msgs) > 40) {
+          div(style = "color: #92400E;", paste0("... and ", length(msgs) - 40, " more"))
+        })
+  })
+
+  # The table can show a per-gene summary; the download always holds every
+  # condition, because DataTables export only the visible columns.
+  # The table has its own CSV button, and DataTables exports exactly what is
+  # shown; that is already the whole matrix unless the summary view replaced it.
+  # So the extra button only appears in that case, instead of duplicating.
+  output$ConservedDownload.UI <- renderUI({
+    if (!isTRUE(input$ConservedSummaryOnly) || length(Conserved$groups) <= 4) return(NULL)
+    div(style = "text-align: right; margin: -6px 0 8px 0;",
+        downloadButton("ConservedDownload", "Download full table (CSV)",
+                       class = "btn-action"))
+  })
+
+  output$ConservedDownload <- downloadHandler(
+    filename = function() paste0("conserved-markers-", format(Sys.time(), "%Y%m%d-%H%M%S"), ".csv"),
+    content = function(file) {
+      degs <- Conserved$degs
+      req(degs)
+      utils::write.csv(degs, file, row.names = FALSE, fileEncoding = "UTF-8")
+    })
 
   ################################ Top genes analysis
   TopGenes <- reactiveValues(topgenes = NULL, topgenes_ready = FALSE, run_info = NULL)
@@ -3271,6 +4346,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     if (length(pct_cols) > 0) {
       dt <- DT::formatPercentage(dt, pct_cols, digits = 2)
     }
+    # Mean UMI counts are stored with four decimals; the table shows three.
+    dt <- dt_round_plain(dt, df, c("MeanUMICounts"))
     dt
   })
 
@@ -3376,7 +4453,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     num_targets <- match(intersect(c("TotalCells", "PCT", "Expr.mean", "Expr.median"),
                                    names(df)), names(df)) - 1L
     # Show data
-    DT::datatable(df, extensions = 'Buttons',
+    dt <- DT::datatable(df, extensions = 'Buttons',
                   rownames = FALSE,
                   colnames = col_art$labels,
                   # A single <table> (no scrollX): the header and body share one
@@ -3394,6 +4471,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
                                  buttons = list('copy',
                                                 list(extend = 'csv', title = "feature-summary"),
                                                 list(extend = 'excel', title = "feature-summary"))))
+    # PCT, mean and median expression are stored with four decimals; show three.
+    dt_round_plain(dt, df, c("PCT", "Expr.mean", "Expr.median"))
   })
 
   ################################ Feature Correlation
@@ -3707,7 +4786,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     # Show data
     df <- FeatureCorrelation$summary
     num_targets <- match(intersect("correlation", names(df)), names(df)) - 1L
-    DT::datatable(df, extensions = 'Buttons',
+    dt <- DT::datatable(df, extensions = 'Buttons',
                   # A single <table> (no scrollX): the header and body share one
                   # layout, so they cannot drift apart after sorting.
                   options = list(scrollX = FALSE,
@@ -3719,6 +4798,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
                                  buttons = list('copy',
                                                 list(extend = 'csv', title = "feature-correlation"),
                                                 list(extend = 'excel', title = "feature-correlation"))))
+    # Correlation coefficients are stored with four decimals; show three.
+    dt_round_plain(dt, df, c("correlation"))
   })
 
   ############################## Gene Based Cluster

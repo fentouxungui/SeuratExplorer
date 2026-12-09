@@ -54,7 +54,8 @@ Suggests:
     Signac,
     Polychrome,
     pals,
-    reticulate
+    reticulate,
+    metap
 Remotes:
     bioc::release/ComplexHeatmap,
     bioc::release/MAST,
