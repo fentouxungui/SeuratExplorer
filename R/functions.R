@@ -3063,6 +3063,118 @@ conserved_summary_column_dict <- function() {
 # The one-line parameter echo shown above every run button of Find Markers or
 # DEGs. Kept in a single helper so the four panels cannot drift apart in wording,
 # markup or placement.
+# What each DE test actually fits. The Test use dropdown, its one-line summary,
+# the comparison table and the covariate gate all read from this one place, so
+# the text and the behaviour cannot drift apart.
+deg_test_catalog <- function() {
+  data.frame(
+    test = c("wilcox", "wilcox_limma", "t", "negbinom", "poisson", "LR", "MAST", "DESeq2"),
+    model = c(
+      "Wilcoxon rank-sum on log-normalised expression",
+      "Wilcoxon rank-sum, p-values moderated across genes by limma",
+      "Student t-test on log-normalised expression",
+      "Negative binomial GLM on counts",
+      "Poisson GLM on counts",
+      "Logistic regression on detected / not detected (likelihood-ratio test)",
+      "Hurdle model (MAST::zlm) on log-normalised expression",
+      "Negative binomial GLM on counts (DESeq2)"),
+    when = c(
+      "Default for marker discovery; makes no distributional assumption",
+      "Like wilcox, but steadier p-values when a group is small",
+      "Quick look when groups are balanced and roughly normal",
+      "Counts that are clearly overdispersed",
+      "Counts whose variance is close to the mean",
+      "A presence/absence question, or when you need to adjust for covariates",
+      "Zero-inflated droplet data, adjusting for cellular detection rate",
+      "Sample-level counts; at cell level it treats cells as replicates"),
+    pros = c(
+      "Robust and fast (presto); works at any cell number",
+      "A little more power than wilcox on small groups",
+      "Very fast and familiar",
+      "Models overdispersion; accepts covariates",
+      "Simpler than the negative binomial; accepts covariates",
+      "Proper nested-model test; accepts covariates",
+      "Built for scRNA-seq; accounts for detection rate",
+      "Well-tested model with size factors"
+    ),
+    cons = c(
+      "Cannot adjust covariates; p-values inflated by pseudoreplication",
+      "Same limits as wilcox; moderation assumes genes are exchangeable",
+      "Sensitive to outliers and unequal variances; no covariates",
+      "Needs counts; roughly 10x slower than wilcox",
+      "Often too strict for UMI data; slower than wilcox",
+      "Ignores effect size; separation with tiny groups; slower",
+      "Slowest; covariate fitting not offered here (see the note below)",
+      "Cell-level use ignores pseudoreplication; no covariates here; very slow"),
+    covariates = c("No", "No", "No", "Yes", "Yes", "Yes", "Not in this app", "No"),
+    speed = c("fast", "fast", "fast", "slow", "slow", "slow", "very slow", "very slow"),
+    # Milliseconds per feature per test, measured on a 240-cell synthetic object
+    # (400 features) and rounded up, so the cost note never under-promises. NA =
+    # not measured; DESeq2 at cell level usually fails before it gets that far.
+    ms_per_gene = c(2, 2, 1, 15, 12, 8, 245, NA),
+    stringsAsFactors = FALSE)
+}
+
+# Check the covariates a cell-level test is about to adjust for. Returns
+# `blockers` (stop and explain) and `notes` (run anyway, but say what is weak).
+# Written like pseudobulk_covariate_check(): every message says why and what to
+# do next.
+deg_covariate_check <- function(meta, covariates, group_col) {
+  blockers <- character(0)
+  notes <- character(0)
+  covariates <- as.character(covariates)
+  covariates <- covariates[!is.na(covariates) & nzchar(covariates)]
+  if (length(covariates) == 0) {
+    return(list(ok = TRUE, blockers = blockers, notes = notes))
+  }
+  miss <- setdiff(covariates, colnames(meta))
+  if (length(miss) > 0) {
+    blockers <- c(blockers, paste0("Not a metadata column: ", paste(miss, collapse = ", "), "."))
+  }
+  if (group_col %in% covariates) {
+    blockers <- c(blockers, paste0("The grouping column (", group_col,
+                                   ") cannot also be a covariate; the model cannot separate them."))
+  }
+  for (v in intersect(covariates, colnames(meta))) {
+    x <- meta[[v]]
+    n_na <- sum(is.na(x))
+    if (n_na > 0) {
+      blockers <- c(blockers, paste0(v, " has ", n_na,
+                                     " missing value(s); the model would drop those cells silently.",
+                                     " Fill or exclude them first."))
+    }
+    if (length(unique(as.character(x[!is.na(x)]))) < 2) {
+      blockers <- c(blockers, paste0(v, " is constant in these cells, so it explains nothing."))
+    }
+  }
+  # Exact collinearity: a covariate that is a function of the group (or of the
+  # other covariates) makes the model unidentifiable. LR then returns p = 1 for
+  # every gene without any error, so this has to be caught here.
+  if (length(blockers) == 0) {
+    df <- data.frame(.group = factor(meta[[group_col]]), check.names = FALSE)
+    for (v in covariates) df[[v]] <- meta[[v]]
+    mm <- tryCatch(stats::model.matrix(~ ., data = df), error = function(e) NULL)
+    if (!is.null(mm) && qr(mm)$rank < ncol(mm)) {
+      blockers <- c(blockers, paste0("The covariates are collinear with the grouping column ",
+                                     "(", group_col, "), so the group effect cannot be estimated. ",
+                                     "Drop ", paste(covariates, collapse = ", "),
+                                     " or group the cells differently."))
+    }
+  }
+  # Sparse levels: a level with one or two cells in a group makes the fit, and
+  # the p-value, unstable. Not fatal, so it is a note.
+  for (v in intersect(covariates, colnames(meta))) {
+    x <- meta[[v]]
+    if (is.numeric(x) && length(unique(x)) > 10) next
+    tb <- table(as.character(meta[[group_col]]), as.character(x))
+    if (any(tb > 0 & tb < 3)) {
+      notes <- c(notes, paste0("Some levels of ", v,
+                               " have fewer than 3 cells in one group; their fit may be unstable."))
+    }
+  }
+  list(ok = length(blockers) == 0, blockers = blockers, notes = notes)
+}
+
 deg_params_line <- function(assay, test, logfc, min_pct, min_diff) {
   div(style = "margin: 0 15px 15px 15px; color: #5C636A; font-size: 12px;",
       icon("sliders"), " Assay and thresholds come from the Custom Parameters tab: ",

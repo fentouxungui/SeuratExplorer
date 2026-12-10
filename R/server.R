@@ -2459,7 +2459,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   # Two-group DEGs and sample-level DE keep their own results, so the three
   # result cards can never overwrite each other.
   DEGsTwo <- reactiveValues(degs = NULL, degs_ready = FALSE, run_info = NULL,
-                            warnings = character(0))
+                            warnings = character(0), covariates = character(0))
   PbRes   <- reactiveValues(degs = NULL, degs_ready = FALSE, run_info = NULL,
                             warnings = character(0))
 
@@ -2783,6 +2783,139 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
 
 
 
+  # ---- Test guide and covariate adjustment (Two-group DEGs) ----------------
+  # Seurat passes latent.vars only to negbinom, poisson, MAST and LR
+  # (Seurat:::PerformDE). MAST is left out here on purpose: its zlm fit costs
+  # about 0.25 s per gene in this environment, so a 30,000-gene run would take
+  # hours, and every extra covariate refits the model. Saying so is better than
+  # offering a control that looks like it works.
+  deg_covariate_tests <- c("LR", "negbinom", "poisson")
+
+  output$testuse_summary.UI <- renderUI({
+    cat_df <- deg_test_catalog()
+    row <- cat_df[cat_df$test == as.character(input$testuse)[1], , drop = FALSE]
+    if (nrow(row) == 0) return(NULL)
+    div(
+      class = "se-tip-box",
+      style = "margin: 10px 0 0 0;",
+      p(tags$b(row$model), class = "se-note-text", style = "margin: 0 0 6px 0;"),
+      tags$ul(
+        style = "margin: 0 0 0 18px; padding: 0; font-size: 12.5px; line-height: 1.55; color: #374151;",
+        tags$li(tags$b("Use when: "), row$when),
+        tags$li(tags$b("Strength: "), row$pros),
+        tags$li(tags$b("Limit: "), row$cons),
+        tags$li(tags$b("Speed: "), row$speed,
+                if (identical(row$covariates, "Yes")) " \u00b7 covariates: yes"
+                else if (identical(row$covariates, "No")) " \u00b7 covariates: no"
+                else " \u00b7 covariates: not in this app")
+      )
+    )
+  })
+
+  # The comparison table, with the current test highlighted, so switching costs
+  # one glance instead of one run per method.
+  output$testuse_table.UI <- renderUI({
+    cat_df <- deg_test_catalog()
+    active <- as.character(input$testuse)[1]
+    speed_style <- function(s) switch(
+      s,
+      fast      = "color: #047857; font-weight: 600;",
+      slow      = "color: #B45309; font-weight: 600;",
+      "very slow" = "color: #B42318; font-weight: 600;",
+      "")
+    head <- tags$tr(
+      lapply(c("Test", "Model", "Use when", "Strength", "Limit", "Covariates", "Speed"), tags$th)
+    )
+    body <- lapply(seq_len(nrow(cat_df)), function(i) {
+      r <- cat_df[i, ]
+      tags$tr(
+        style = if (identical(r$test, active)) "background: #FEF3C7;" else NULL,
+        tags$td(tags$b(r$test)),
+        tags$td(r$model), tags$td(r$when), tags$td(r$pros), tags$td(r$cons),
+        tags$td(r$covariates),
+        tags$td(style = speed_style(r$speed), r$speed)
+      )
+    })
+    div(
+      style = "overflow-x: auto;",
+      tags$table(
+        class = "table table-sm",
+        style = "font-size: 12px; margin-bottom: 8px;",
+        tags$thead(head),
+        tags$tbody(body)
+      ),
+      p(class = "se-note-text", style = "margin: 0;",
+        paste0("Covariates are fitted by LR, negbinom and poisson only. MAST can take ",
+               "them in Seurat, but at about 0.25 s per gene a 30,000-gene run needs ",
+               "hours, so this app does not offer that combination; wilcox, t and ",
+               "wilcox_limma do not model covariates at all, and DESeq2 here is fixed ",
+               "to ~group."),
+        tags$br(),
+        paste0("Covariate adjustment changes the p-values only: avg_log2FC stays the ",
+               "marginal difference between the two groups. To adjust for sample-level ",
+               "effects, use Sample-level (pseudobulk) instead."))
+    )
+  })
+
+  # Only shown for the tests that can use them, so the control cannot promise
+  # something the selected test silently ignores.
+  output$IntraClusterDEGsCovariates.UI <- renderUI({
+    req(data$obj)
+    test <- as.character(input$testuse)[1]
+    if (!test %in% deg_covariate_tests) {
+      why <- if (identical(test, "MAST")) {
+        paste0("MAST with covariates is not supported in this app: Seurat can pass them to ",
+               "MAST::zlm, but every gene refit costs about 0.25 s, so a 30,000-gene run ",
+               "would need hours. Use LR, negbinom or poisson when you need adjustment.")
+      } else {
+        paste0("Seurat does not fit covariates for ", test,
+               " (its design is fixed to the two groups), so the option is disabled. ",
+               "Switch to LR, negbinom or poisson to adjust for covariates.")
+      }
+      return(div(class = "se-tip-box",
+                 p(icon("circle-info"), " ", why, class = "se-note-text",
+                   style = "margin: 0;")))
+    }
+    meta <- data$obj@meta.data
+    grp <- isolate(input$IntraClusterDEGsCustomizedGroups)
+    usable <- vapply(meta, function(x) {
+      v <- x[!is.na(x)]
+      if (length(v) == 0) return(FALSE)
+      if (is.numeric(x) || is.logical(x)) {
+        # A continuous covariate legitimately has one value per cell.
+        return(length(unique(v)) >= 2)
+      }
+      if (!(is.character(x) || is.factor(x))) return(FALSE)
+      k <- length(unique(as.character(v)))
+      # A column with one distinct label per cell is an id, not a covariate.
+      k >= 2 && k <= 50 && k < length(v)
+    }, logical(1))
+    cols <- setdiff(names(meta)[usable], grp)
+    current <- isolate(input$IntraClusterDEGsCovariates)
+    current <- if (is.null(current)) character(0) else intersect(as.character(current), cols)
+    tagList(
+      pickerInput("IntraClusterDEGsCovariates", "Adjust for covariates (optional):",
+                  choices = cols, selected = current, multiple = TRUE,
+                  options = list(`actions-box` = TRUE, `live-search` = TRUE,
+                                 `selected-text-format` = "count > 2",
+                                 `none-selected-text` = "None",
+                                 `count-selected-text` = "{0} selected")),
+      p("Fitted as extra terms in the model; only LR, negbinom and poisson support this.",
+        class = "se-note-text", style = "margin: -8px 0 0 0;")
+    )
+  })
+
+  # Shown above the Two-group results table, because the columns cannot say it.
+  output$TwoGroupCovariateNote.UI <- renderUI({
+    covs <- DEGsTwo$covariates
+    if (length(covs) == 0) return(NULL)
+    div(class = "se-tip-box",
+        p(icon("circle-info"), " Adjusted for: ", tags$b(paste(covs, collapse = ", ")),
+          paste0(". p-values come from the adjusted model; avg_log2FC is still the ",
+                 "marginal difference between the two groups."),
+          class = "se-note-text", style = "margin: 0;"))
+  })
+
   # compare two groups, support subset clusters before comparison
   observeEvent(input$IntraClusterDEGssAnalysis, {
     if(verbose){message("SeuratExplorer: calculate DEGs...")}
@@ -2809,6 +2942,37 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
         size = "m"
       ))
     }else{
+      # Covariates are only fitted by the tests Seurat passes latent.vars to.
+      deg_covs <- as.character(input$IntraClusterDEGsCovariates)
+      deg_covs <- deg_covs[!is.na(deg_covs) & nzchar(deg_covs)]
+      if (length(deg_covs) > 0 && !input$testuse %in% deg_covariate_tests) {
+        showModal(modalDialog(
+          title = tagList(icon("exclamation-triangle"), "Covariates not supported by this test"),
+          tags$div(
+            tags$p(paste0("Seurat does not fit covariates for ", input$testuse,
+                          ", so they would be silently ignored.")),
+            tags$small(style = "color: #5C636A;",
+                       "Switch Test use to LR, negbinom or poisson, or clear the covariates.")
+          ),
+          easyClose = TRUE, footer = modalButton("OK"), size = "m"
+        ))
+        return()
+      }
+      deg_cov_check <- deg_covariate_check(data$obj@meta.data, deg_covs,
+                                           input$IntraClusterDEGsCustomizedGroups)
+      if (!isTRUE(deg_cov_check$ok)) {
+        showModal(modalDialog(
+          title = tagList(icon("exclamation-triangle"), "Covariates cannot be used"),
+          tags$div(
+            tags$p("The model cannot be fitted with these covariates:"),
+            tags$ul(lapply(deg_cov_check$blockers, tags$li)),
+            tags$small(style = "color: #5C636A;",
+                       "Fix the covariates, or clear them to compare the two groups directly.")
+          ),
+          easyClose = TRUE, footer = modalButton("OK"), size = "m"
+        ))
+        return()
+      }
       wait_modal("Calculating DEGs",
                  detail = "Please wait, this comparison usually takes a few minutes.",
                  extra = presto_missing_ui(),
@@ -2830,6 +2994,26 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
       } else if(input$DEGsAssay == "SCT") {
         cds <- check_SCT_assay(cds)
       }
+      # Filtering can empty a covariate level or break the model, so the check is
+      # repeated on the cells that are actually compared.
+      if (length(deg_covs) > 0) {
+        deg_cov_check <- deg_covariate_check(cds@meta.data, deg_covs,
+                                             input$IntraClusterDEGsCustomizedGroups)
+        if (!isTRUE(deg_cov_check$ok)) {
+          removeModal()
+          showModal(modalDialog(
+            title = tagList(icon("exclamation-triangle"), "Covariates cannot be used"),
+            tags$div(
+              tags$p("After filtering the cells, these covariates no longer fit:"),
+              tags$ul(lapply(deg_cov_check$blockers, tags$li)),
+              tags$small(style = "color: #5C636A;",
+                         "Relax the cell filters, or clear the covariates.")
+            ),
+            easyClose = TRUE, footer = modalButton("OK"), size = "m"
+          ))
+          return()
+        }
+      }
       result <- tryCatch({
         withCallingHandlers(
           Seurat::FindMarkers(cds,
@@ -2838,6 +3022,7 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
                              assay = input$DEGsAssay,
                              group.by = input$IntraClusterDEGsCustomizedGroups,
                              test.use = input$testuse,
+                             latent.vars = if (length(deg_covs) > 0) deg_covs else NULL,
                              logfc.threshold = input$logfcthreshold,
                              min.pct = input$minpct,
                              min.diff.pct = if (input$mindiffpct == 0) -Inf else input$mindiffpct),
@@ -2874,8 +3059,10 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
           paste("control:", paste(input$IntraClusterDEGsCustomizedGroupsControl, collapse = "/")),
           paste("group by:", input$IntraClusterDEGsCustomizedGroups),
           paste("test:", input$testuse),
+          if (length(deg_covs) > 0) paste("adjusted for:", paste(deg_covs, collapse = ", ")),
           paste("assay:", assay_label(input$DEGsAssay, cds)),
           obj = cds)
+        DEGsTwo$covariates <- deg_covs
         updateTabsetPanel(session, "DegsResultTabs", selected = "degs_twogroup")
         showNotification(  ui = tagList(
           icon("check-circle", style = "color: #047857; margin-right: 5px;"),
@@ -3044,6 +3231,40 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     selected <- if (!is.null(current) && current %in% c("__none__", pool)) current else "__none__"
     selectInput("PbCovariate", "Covariate (optional):", choices = choices,
                 selected = selected)
+  })
+
+  # Test selector for the sample-level tab. With a covariate the design is
+  # ~ covariate + condition, which only DESeq2 fits here (pseudobulk_test_covariate
+  # drives DESeq2 directly), so wilcox and t stay visible but disabled, with the
+  # reason underneath. pb_effective() still forces DESeq2 server-side, so a stale
+  # value can never reach the model.
+  output$PbTest.UI <- renderUI({
+    cov <- pb_cluster_col(input$PbCovariate)
+    has_cov <- !is.null(cov)
+    current <- isolate(input$PbTest)
+    selected <- if (has_cov) {
+      "DESeq2"
+    } else if (is.null(current) || !current %in% c("DESeq2", "wilcox", "t")) {
+      "DESeq2"
+    } else {
+      current
+    }
+    off <- if (has_cov) "color:#9CA3AF;" else ""
+    tagList(
+      pickerInput(
+        "PbTest", "Test (sample level):",
+        choices = c("DESeq2 (needs counts)" = "DESeq2", "wilcox" = "wilcox", "t" = "t"),
+        selected = selected, width = "100%",
+        choicesOpt = list(disabled = c(FALSE, has_cov, has_cov),
+                          style = c("", off, off))
+      ),
+      if (has_cov) {
+        p(paste0("A covariate needs a GLM design (~ ", cov,
+                 " + condition), which only DESeq2 fits here; wilcox and t are ",
+                 "disabled until the covariate is cleared."),
+          class = "se-note-text", style = "margin: -12px 0 0 0;")
+      }
+    )
   })
 
   # Comparison filter above the sample-level table.
@@ -3408,14 +3629,70 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     vals <- data$obj@meta.data[[input$ConservedGroupVar]]
     n <- length(unique(as.character(vals[!is.na(vals)])))
     if (n <= 4) return(NULL)
+    # width = 100% keeps the sentence on one line: Shiny gives a checkbox a
+    # 300 px container by default, which wrapped this label after "one".
     checkboxInput("ConservedSummaryOnly",
                   paste0("Summary only (", n, " conditions: one condition's statistics per gene)"),
-                  value = TRUE)
+                  value = TRUE,
+                  width = "100%")
   })
 
   output$ConservedSharedParams.UI <- renderUI({
     p <- conserved_params()
     deg_params_line(p$assay, p$test, p$logfc, p$min_pct, p$min_diff_pct)
+  })
+
+  # Two things this panel cannot show in the parameter line: the test runs once
+  # per condition (so its cost multiplies with the condition count), and the
+  # covariate adjustment chosen on the Two-group tab does not apply here -
+  # FindConservedMarkers() has no latent.vars in its signature.
+  output$ConservedCost.UI <- renderUI({
+    req(data$obj, input$ConservedGroupVar)
+    p <- conserved_params()
+    cond_vals <- tryCatch(as.character(data$obj@meta.data[[input$ConservedGroupVar]]),
+                          error = function(e) NULL)
+    n_cond <- if (is.null(cond_vals)) NA_integer_ else
+      length(unique(cond_vals[!is.na(cond_vals) & nzchar(cond_vals)]))
+    n_feat <- tryCatch(length(rownames(data$obj[[p$assay]])), error = function(e) NA_integer_)
+    cat_df <- deg_test_catalog()
+    ms <- cat_df$ms_per_gene[match(p$test, cat_df$test)]
+    secs <- if (length(ms) == 1 && is.finite(ms) && is.finite(n_feat) && is.finite(n_cond)) {
+      n_feat * n_cond * ms / 1000
+    } else {
+      NA_real_
+    }
+    fmt_time <- function(s) {
+      if (s < 90) paste0(round(s), " s")
+      else if (s < 5400) paste0(round(s / 60), " min")
+      else paste0(format(round(s / 3600, 1), nsmall = 1), " h")
+    }
+    tagList(
+      p(icon("circle-info"),
+        paste0(" The test runs once per condition and the p-values are combined with ",
+               "metap::minimump. Covariate adjustment set on the Two-group tab is not ",
+               "applied here."),
+        class = "se-note-text", style = "margin: 0 0 8px 0;"),
+      if (identical(p$test, "DESeq2")) {
+        div(class = "se-tip-box",
+            p(paste0("DESeq2 at cell level is slower than negbinom and often fails ",
+                     "outright here: its size factors need genes detected in every ",
+                     "cell. Prefer wilcox for this panel."),
+              class = "se-note-text", style = "margin: 0;"))
+      } else if (is.finite(secs) && !p$test %in% c("wilcox", "wilcox_limma", "t")) {
+        # Shown for every model-based test, not only for the slow ones: the point
+        # is the multiplication by the condition count, which is easy to miss.
+        div(class = "se-tip-box",
+            style = if (secs > 3600) "border-left: 4px solid #B42318;" else NULL,
+            p(paste0("Rough estimate: ", format(n_feat, big.mark = ","), " features x ",
+                     n_cond, " conditions at about ", ms, " ms per feature per ",
+                     "condition = ", fmt_time(secs), "."),
+              class = "se-note-text", style = "margin: 0;"),
+            if (secs > 3600) {
+              p("That is hours; wilcox finishes this panel in minutes unless you need the model.",
+                class = "se-note-text", style = "margin: 6px 0 0 0; color: #B42318;")
+            })
+      }
+    )
   })
 
   conserved_plan <- reactive({
@@ -4815,14 +5092,19 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   # of this render local copy and drawing with one fixed colour.
   scatter_single_colour <- "#6B7280"
 
+  # The placeholder text is the only thing on an empty card, so it is wrapped to
+  # two lines and set larger than the axis labels.
   featurescatter_message_plot <- function(text) {
+    wrapped <- paste(strwrap(text, width = 42), collapse = "\n")
     ggplot2::ggplot() +
-      ggplot2::annotate("text", x = 0, y = 0, label = text, color = "darkgrey", size = 5) +
+      ggplot2::annotate("text", x = 0, y = 0, label = wrapped,
+                        color = "#5C636A", size = 6, lineheight = 1.25) +
       ggplot2::theme_bw() +
       ggplot2::geom_blank() +
       ggplot2::theme(axis.title = ggplot2::element_blank(),
                      axis.text = ggplot2::element_blank(),
-                     axis.ticks = ggplot2::element_blank())
+                     axis.ticks = ggplot2::element_blank(),
+                     panel.grid = ggplot2::element_blank())
   }
 
   # Discrete metadata columns only: colouring by a continuous column would give
@@ -5029,20 +5311,25 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     list(ok = TRUE, plot = out)
   })
 
-  # The card plot has a fixed pixel height on purpose: deriving it from the
-  # measured width made the layout grow, which changed the measured width, which
-  # re-rendered the plot - the scatter flickered for as long as the window kept
-  # settling. The width is still read, but only to size the PDF.
-  scatter_plot_height <- 480
+  # One size for the screen and the PDF: the plot fills the card width and its
+  # height follows the Height/Width Ratio slider. The height is rounded to 10 px
+  # so a one-pixel width change cannot bounce the layout back and forth, and it
+  # is kept inside a usable band so an extreme ratio cannot collapse the card.
+  featurescatter_size <- function() {
+    w <- num_or(session$clientData$output_featurescatter_width, 800)
+    ratio <- num_or(input$FeatureScatterHWRatio, 0.7)
+    h <- max(320, min(1200, round(w * ratio / 10) * 10))
+    c(width = w, height = h)
+  }
 
   output$featurescatter <- renderPlot({
     st <- featurescatter_state()
-    plot_w <- num_or(session$clientData$output_featurescatter_width, 800)
+    sz <- featurescatter_size()
     p <- if (isTRUE(st$ok)) st$plot else featurescatter_message_plot(st$msg)
     # The PDF is written from exactly this plot and size (see save_cached_plot).
-    store_plot(plot_cache, "featurescatter", p, plot_w, scatter_plot_height)
+    store_plot(plot_cache, "featurescatter", p, sz[["width"]], sz[["height"]])
     p
-  })
+  }, height = function() featurescatter_size()[["height"]])
 
   output$downloadfeaturescatter <- downloadHandler(
     filename = function() "feature-scatter.pdf",

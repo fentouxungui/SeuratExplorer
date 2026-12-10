@@ -224,12 +224,13 @@ param_hints <- function() {
     ConservedSummaryOnly = "Shown when more than four conditions are selected: the table keeps, per gene, the statistics of the condition with the largest fold change plus the two combined p-values. The downloaded CSV always contains every condition.",
     DEGsAssay = "Assay used for the differential expression test.",
     logfcthreshold = "Minimum log fold change for a gene to be reported.",
-    testuse = "Statistical test passed to Seurat (wilcox, t, negbinom, MAST, DESeq2...).",
+    testuse = "Statistical test used for the comparison. The model, strengths and limits of the selected test are summarised just below, with a full comparison table.",
     minpct = "Gene must be expressed in at least this fraction: of cells for the cell-level tests, of sample profiles for the sample-level test.",
     mindiffpct = "Minimum difference in the fraction of expressing cells between the two groups.",
     IntraClusterDEGsCustomizedGroups = "Metadata column that defines the groups being compared.",
     IntraClusterDEGsCustomizedGroupsCase = "Level or levels treated as the case group (positive log fold change).",
     IntraClusterDEGsCustomizedGroupsControl = "Level or levels treated as the control group.",
+    IntraClusterDEGsCovariates = "Metadata columns added as terms in the model (LR, negbinom and poisson only). p-values come from the adjusted model; avg_log2FC stays the marginal difference.",
     PbSampleCol = "Metadata column that identifies the biological sample (donor, subject or 10X lane); the cells of one sample are summed into one profile.",
     PbGroupCol = "Metadata column that defines the conditions being compared. Every condition needs at least two samples.",
     PbClusterCol = "Optional metadata column that splits the comparison by cell group; leave it empty to test all cells together.",
@@ -240,7 +241,7 @@ param_hints <- function() {
     degs_markers_cluster_filter = "Show one cluster at a time; the table is filtered in the browser and no analysis is re-run.",
     conserved_cluster_filter = "Show one cluster at a time; the table is filtered in the browser and no analysis is re-run.",
     PbReference = "Condition the others are compared against, or all pairwise. A positive log2 fold change means higher expression in the case (first) group.",
-    PbTest = "DESeq2 models counts with a negative-binomial GLM and needs raw counts; wilcox and t work on any layer but need roughly five samples per group before anything survives multiple-testing correction.",
+    PbTest = "DESeq2 models counts with a negative-binomial GLM and needs raw counts; wilcox and t work on any layer but need roughly five samples per group before anything survives multiple-testing correction. With a covariate only DESeq2 is available, because the design ~ covariate + condition needs a GLM.",
     TopGenesClusterResolution = "Grouping used to define the cell groups.",
     TopGenesSelectedClusters = "Which groups to include in the analysis.",
     TopGenesAssay = "Assay whose counts are used.",
@@ -264,6 +265,7 @@ param_hints <- function() {
     FeatureScatterGroupBy = "Colour the cells by a discrete metadata column, or choose (none) for a single colour. Custom cluster colours are reused.",
     FeatureScatterPointSize = "Size of each cell dot; lower it when points overlap heavily.",
     FeatureScatterSmooth = "Add a loess curve through the points, to see whether the relation is linear.",
+    FeatureScatterHWRatio = "Height of the plot relative to its width. The plot always fills the card, so this sets only how tall it is.",
     ModuleScoreFeatures = "Gene set to score; one gene per line or comma-separated.",
     ModuleScoreAssay = "Assay used to compute the score.",
     ModuleScoreMethod = "AddModuleScore (Seurat) or AUCell (ranking based).",
@@ -1036,6 +1038,9 @@ explorer_body_ui <- function(tab_list){
                                             ),
                                             withSpinner(uiOutput("ConservedPlan.UI"), proxy.height = "10px"),
                                             withSpinner(uiOutput("ConservedSharedParams.UI"), proxy.height = "10px"),
+                                            # Per-condition semantics + runtime estimate
+                                            # (the test is applied once per condition).
+                                            uiOutput("ConservedCost.UI"),
                                             div(style = "text-align: center; margin-top: 25px;",
                                               actionButton("ConservedRun",
                                                            icon = shiny::icon("shield-halved"),
@@ -1059,6 +1064,9 @@ explorer_body_ui <- function(tab_list){
                                               withSpinner(uiOutput("IntraClusterDEGsCustomizedGroups.UI"), proxy.height = "10px"),
                                               withSpinner(uiOutput("IntraClusterDEGsCustomizedGroupsCase.UI"), proxy.height = "10px"),
                                               withSpinner(uiOutput("IntraClusterDEGsCustomizedGroupsControl.UI"), proxy.height = "10px")
+                                              ,
+                                              # Cell-level covariate adjustment: only the tests that                                               # really fit covariates are offered here.
+                                              withSpinner(uiOutput("IntraClusterDEGsCovariates.UI"), proxy.height = "10px")
                                             ),
                                             withSpinner(uiOutput("TwoGroupParams.UI"), proxy.height = "10px"),
                                             div(style = "text-align: center; margin-top: 30px;",
@@ -1087,7 +1095,10 @@ explorer_body_ui <- function(tab_list){
                                                 h4(icon("balance-scale"), "Step 2: Comparison and test", style = "color: #BE185D; margin-bottom: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px;"),
                                                 withSpinner(uiOutput("PbReference.UI"), proxy.height = "10px"),
                                                withSpinner(uiOutput("PbCovariate.UI"), proxy.height = "10px"),
-                                               selectInput("PbTest", "Test (sample level):", choices = c("DESeq2 (needs counts)" = "DESeq2", "wilcox" = "wilcox", "t" = "t"), selected = "DESeq2"),
+                                               # Rendered on the server: with a covariate only
+                                               # DESeq2 can fit the design, so wilcox/t are
+                                               # greyed out instead of being switched silently.
+                                               withSpinner(uiOutput("PbTest.UI"), proxy.height = "10px"),
                                               ),
                                             ),
                                             uiOutput("PbPlan.UI"),
@@ -1109,6 +1120,16 @@ explorer_body_ui <- function(tab_list){
                                                 selectInput("testuse","Test use:", choices = c(wilcox = "wilcox", wilcox_limma = "wilcox_limma",
                                                                                                        T_test = "t", negbinom = "negbinom", poisson = "poisson",
                                                                                                        LR = "LR", MAST = "MAST", DESeq2 = "DESeq2")),
+                                                # What the selected test actually fits, then the full
+                                                # comparison (collapsed) for choosing between them.
+                                                uiOutput("testuse_summary.UI"),
+                                                tags$details(
+                                                  style = "margin: 10px 0 16px 0;",
+                                                  tags$summary(
+                                                    style = "cursor: pointer; color: #B45309; font-weight: 600; font-size: 13px;",
+                                                    icon("table-list"), " Compare the tests"),
+                                                  div(style = "margin-top: 10px;", uiOutput("testuse_table.UI"))
+                                                ),
                                                sliderInput("minpct", label = "Minimum expressing fraction (cells / sample profiles):", min = 0, max = 1, value = 0.01),
                                                 sliderInput("mindiffpct", label = "Minimum Expression Percentage Difference:", min = 0, max = 1, value = 0)
                                               )
@@ -1340,7 +1361,7 @@ explorer_body_ui <- function(tab_list){
   tab_list[["featurecorrelation"]] = tabItem(tabName = "featurecorrelation",
 
                                # Tab card styling - ONLY for featurecorrelation page
-                               tags$style("
+                               tags$style(HTML("
                                    #featurecorrelationtabbox-container {
                                      padding-left: 0 !important;
                                      padding-right: 0 !important;
@@ -1403,7 +1424,8 @@ explorer_body_ui <- function(tab_list){
                                      margin-left: 0 !important;
                                      margin-right: 0 !important;
                                    }
-                                 "),
+                                         /* Step 1 and Step 2 share one height: the row is a                                          flex container, so both columns stretch to the                                          taller one instead of each sizing to its content.                                          Only above md; below it the two columns stack. */                                       @media (min-width: 992px) {                                         #featurecorrelation-main-row {                                           display: flex;                                           flex-wrap: wrap;                                           align-items: stretch;                                         }                                          #featurecorrelation-main-row > .col-md-3 {                                           flex: 0 0 25%;                                           max-width: 25%;                                         }                                          #featurecorrelation-main-row > .col-md-9 {                                           flex: 0 0 75%;                                           max-width: 75%;                                         }                                          /* The results + scatter pair keeps its own line. */                                         #featurecorrelation-main-row > .col-xs-12 {                                           flex: 0 0 100%;                                           max-width: 100%;                                         }                                       }                                        /* Carry the stretched height down to the tab card, or                                          its body would stop at its content and the two                                          boxes would still look unequal. */                                       #featurecorrelationtabbox-container,                                       #featurecorrelationtabbox-container > .col-sm-12,                                       #featurecorrelationtabbox-container .nav-tabs-custom {                                         height: 100%;                                       }                                        #featurecorrelationtabbox-container .nav-tabs-custom {                                         display: flex;                                         flex-direction: column;                                         margin-bottom: 0 !important;                                       }                                        #featurecorrelationtabbox-container .nav-tabs-custom > .tab-content {                                         flex: 1 1 auto;                                       }
+                                 ")),
 
                                # Page hint, then the settings and analysis row
                                div(
@@ -1560,15 +1582,18 @@ explorer_body_ui <- function(tab_list){
                                                    textInput("FeatureScatterFeature2", "Feature 2:", width = "100%"),
                                                    withSpinner(uiOutput("FeatureScatterGroupBy.UI"), proxy.height = "10px"),
                                                    sliderInput("FeatureScatterPointSize", "Point size:", min = 0.1, max = 3, value = 1, step = 0.1),
+                                                   sliderInput("FeatureScatterHWRatio", "Adjust Height/Width Ratio:", min = 0.1, max = 4, value = 0.7, step = 0.05),
                                                    checkboxInput("FeatureScatterSmooth", "Add a loess fit", value = FALSE)
                                                  )
                                                ),
                                                div(
                                                  class = "col-md-8",
-                                                 # Fixed height: a height derived from the measured
-                                                 # width fed a resize loop back into the plot.
-                                                 withSpinner(plotOutput("featurescatter", height = "480px"),
-                                                     proxy.height = "480px", hide.ui = FALSE),
+                                                 # height = "auto" is what makes the ratio work: the
+                                                 # element then grows with the image the server
+                                                 # draws. With a fixed CSS height the image simply
+                                                 # overflows and paints over the Download button.
+                                                 withSpinner(plotOutput("featurescatter", height = "auto"),
+                                                             proxy.height = "480px", hide.ui = FALSE),
                                                  div(style = "text-align: right; margin-top: 8px;",
                                                      downloadButton("downloadfeaturescatter", label = "Download PDF",
                                                                     class = "btn-default btn-action"))
@@ -3906,7 +3931,8 @@ degs_results_panel <- function() {
                                   uiOutput("conserved_warnings"),
                                   uiOutput("ConservedDownload.UI"))),
                 degs_result_tab("degs_twogroup", "Two-group DEGs",
-                                "Two-group DEG Results", "ExternalLinks_twogroup.UI"),
+                                "Two-group DEG Results", "ExternalLinks_twogroup.UI",
+                                extra = tagList(uiOutput("TwoGroupCovariateNote.UI"))),
                 degs_result_tab("pb", "Sample-level (pseudobulk)",
                                 "Sample-level Results (pseudobulk)",
                                 "ExternalLinks_pb.UI",
