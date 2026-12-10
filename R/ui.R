@@ -1213,34 +1213,40 @@ explorer_body_ui <- function(tab_list){
                                          # radio input has reported its initial value.
                                          condition = "input.TopGenesMethod != 'umi'",
                                          div(
-                                           style = "margin-top: 18px;",
-                                           sliderInput("TopGenesTopPercent", "UMI percentage cutoff",
-                                                       min = 1, max = 50, value = 1, step = 1,
-                                                       ticks = FALSE, post = "%", width = "100%"),
-                                           p(class = "se-hint",
-                                             "Keeps the genes that make up the top percentage of UMIs in each cell.")
+                                           class = "se-tg-pane",  # fills the card body; pushes Analyze to the bottom edge
+                                           div(
+                                             style = "margin-top: 18px;",
+                                             sliderInput("TopGenesTopPercent", "UMI percentage cutoff",
+                                                         min = 1, max = 50, value = 1, step = 1,
+                                                         ticks = FALSE, post = "%", width = "100%"),
+                                             p(class = "se-hint",
+                                               "Keeps the genes that make up the top percentage of UMIs in each cell.")
+                                           ),
+                                           div(class = "se-actions",
+                                             actionButton("TopGenesAnalysis",
+                                                          icon = shiny::icon("magnifying-glass-chart"),
+                                                          label = "Analyze",
+                                                          class = "btn-primary btn-action"))
                                          ),
-                                         div(class = "se-actions",
-                                           actionButton("TopGenesAnalysis",
-                                                        icon = shiny::icon("magnifying-glass-chart"),
-                                                        label = "Analyze",
-                                                        class = "btn-primary btn-action"))
                                        ),
                                        conditionalPanel(
                                          condition = "input.TopGenesMethod == 'umi'",
                                          div(
-                                           style = "margin-top: 18px;",
-                                           sliderInput("TopGenesTopN", "Top N genes",
-                                                       min = 10, max = 1000, value = 100, step = 10,
-                                                       ticks = FALSE, width = "100%"),
-                                           p(class = "se-hint",
-                                             "Returns the N genes with the highest accumulated UMI counts across the selected cells.")
+                                           class = "se-tg-pane",  # fills the card body; pushes Analyze to the bottom edge
+                                           div(
+                                             style = "margin-top: 18px;",
+                                             sliderInput("TopGenesTopN", "Top N genes",
+                                                         min = 10, max = 1000, value = 100, step = 10,
+                                                         ticks = FALSE, width = "100%"),
+                                             p(class = "se-hint",
+                                               "Returns the N genes with the highest accumulated UMI counts across the selected cells.")
+                                           ),
+                                           div(class = "se-actions",
+                                             actionButton("TopAccumulatedGenesAnalysis",
+                                                          icon = shiny::icon("magnifying-glass-chart"),
+                                                          label = "Analyze",
+                                                          class = "btn-primary btn-action"))
                                          ),
-                                         div(class = "se-actions",
-                                           actionButton("TopAccumulatedGenesAnalysis",
-                                                        icon = shiny::icon("magnifying-glass-chart"),
-                                                        label = "Analyze",
-                                                        class = "btn-primary btn-action"))
                                        )
                                      )
                                    )
@@ -3034,6 +3040,83 @@ explorer_global_css <- function() {
             font-weight: 600;
             color: #374151;
             margin: 0 0 8px 0;
+          }
+
+          /* Top Genes: Step 1 and Step 2 are one control surface, so both
+             cards share a height. Same pattern as the Feature Correlation
+             page: above md the row becomes a flex container with the 3/12
+             and 9/12 widths pinned, so the columns keep the narrow 4px
+             gutters defined further down instead of sizing to their own
+             content and pushing Step 2 to the right. Below md everything
+             stays a plain Bootstrap stack. */
+          @media (min-width: 992px) {
+            #topgenes-main-row {
+              display: flex;
+              flex-wrap: wrap;
+              align-items: stretch;
+            }
+
+            #topgenes-main-row > .col-md-3 {
+              flex: 0 0 25%;
+              max-width: 25%;
+            }
+
+            #topgenes-main-row > .col-md-9 {
+              flex: 0 0 75%;
+              max-width: 75%;
+            }
+
+            /* Results table and empty state keep a line of their own. */
+            #topgenes-main-row > .shiny-panel-conditional {
+              flex: 0 0 100%;
+              max-width: 100%;
+            }
+          }
+
+          /* Carry the stretched height down to the two cards. */
+          #topgenes-main-row > [class*='col-'] {
+            display: flex;
+          }
+
+          #topgenes-main-row > [class*='col-'] > div {
+            flex: 1 1 auto;
+            width: 100%;
+          }
+
+          /* Step 2: the body fills the remaining height and the visible
+             ranking pane pushes its Analyze button to the bottom edge, so
+             the extra space reads as part of the card instead of a gap
+             under the button. Shiny hides a conditionalPanel through the
+             shiny-conditional--shown class, so the flex is gated on it - a
+             bare display: flex would outrank that rule and show both
+             ranking panes at once. */
+          #topgenes-main-row .se-step-card {
+            display: flex;
+            flex-direction: column;
+          }
+
+          #topgenes-main-row .se-step-body {
+            flex: 1 1 auto;
+            display: flex;
+            flex-direction: column;
+          }
+
+          #topgenes-main-row .se-step-body > .shiny-panel-conditional.shiny-conditional--shown {
+            flex: 1 1 auto;
+            display: flex;
+            flex-direction: column;
+          }
+
+          #topgenes-main-row .se-tg-pane {
+            flex: 1 1 auto;
+            display: flex;
+            flex-direction: column;
+          }
+
+          #topgenes-main-row .se-tg-pane .se-actions {
+            /* Beats the 16px default so the button can sit on the bottom
+               edge of the card. */
+            margin-top: auto;
           }
   
           .se-hint {
