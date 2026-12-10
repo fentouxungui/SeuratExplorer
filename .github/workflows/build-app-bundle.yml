@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag whose Release should receive the bundles (e.g. v0.1.12)"
+        description: "Existing tag whose Release should receive the bundles (e.g. v0.1.13)"
         required: true
         type: string
 
@@ -328,13 +328,22 @@ jobs:
           })))
 
           db <- available.packages(repos = repos)
-          # Optional modules in the latest SeuratExplorer use these
-          # Suggests/Remotes packages. Suggests are NOT part of the default
-          # dependency closure (Seurat itself only Suggests presto), so every
-          # package a shipped feature needs must be listed explicitly.
-          # presto is on CRAN (1.1.0, 2026-09-30) and powers the fast
-          # marker-test path, so a missing copy fails the build.
-          required_extra <- c("presto")
+          # SeuratExplorer's required and optional modules use these Suggests/Remotes
+          # packages. Suggests are NOT part of the default dependency closure (Seurat
+          # itself only Suggests presto and metap), so every package a shipped feature
+          # needs must be listed explicitly. A missing required_extra entry fails the
+          # build, because the shipped feature would be dead in the bundle:
+          #   presto - fast marker-test path (CRAN 1.1.0, 2026-09-30).
+          #   metap  - Seurat::FindConservedMarkers() combines the per-condition
+          #            p-values with metap::minimump, so the DEG 'Conserved Markers'
+          #            tab cannot run without it. New in SeuratExplorer 0.1.13 and
+          #            only Suggests in Seurat, so the closure never pulls it in.
+          #            metap 1.14 (CRAN 2026-05-01) brings Rdpack, mathjaxr, TFisher,
+          #            qqconf (NeedsCompilation, SystemRequirements fftw3) and mutoss
+          #            (-> multtest from Bioconductor; the bioc repos above are
+          #            already enabled, and PPM serves binaries for win/mac).
+          # optional_extra only warns: every entry degrades gracefully when missing.
+          required_extra <- c("presto", "metap")
           optional_extra <- c("ComplexHeatmap", "patchwork", "MAST", "limma",
                               "DESeq2", "AUCell", "Signac",
                               "Polychrome", "pals")
@@ -444,10 +453,14 @@ jobs:
             notes = paste(
               "The demo dataset is downloaded only after the user clicks",
               "'Download and Run a demo data'; the app starts without network.",
-              "Optional modules use presto, ComplexHeatmap, patchwork, MAST,",
-              "limma, DESeq2, AUCell, Signac, Polychrome and pals when installed.",
-              "Leiden clustering requires Python/leidenalg via reticulate and is",
-              "not available in this bundle; the Export Data page is enabled by default."
+              "presto and metap are bundled: presto powers the fast marker tests,",
+              "and metap is required by the DEG Conserved Markers tab, because",
+              "Seurat::FindConservedMarkers() combines the per-condition p-values",
+              "with metap::minimump.",
+              "Optional modules use ComplexHeatmap, patchwork, MAST, limma, DESeq2,",
+              "AUCell, Signac, Polychrome and pals when installed.",
+              "Leiden clustering requires Python/leidenalg via reticulate and is not",
+              "available in this bundle; the Export Data page is enabled by default."
             ),
             packages = lapply(seq_len(nrow(pkgs)), function(i) list(
               name = pkgs$Package[i], version = pkgs$Version[i],
@@ -530,6 +543,25 @@ jobs:
           utils::unzip(zip, exdir = tmp)
           appdir <- file.path(tmp, "app"); lib <- file.path(tmp, "rlib")
           if (!dir.exists(appdir) || !dir.exists(lib)) stop("smoke: unexpected bundle layout")
+          # The app loads these lazily, so a broken copy in rlib would only
+          # surface when a user opens the matching panel. Load them here from
+          # the just-unzipped (and on macOS re-signed) bundle: presto powers the
+          # fast marker tests, metap is required by the DEG Conserved Markers tab
+          # (Seurat::FindConservedMarkers() -> metap::minimump).
+          smoke_required <- c("presto", "metap")
+          smoke_load <- local({
+            old <- .libPaths()
+            on.exit(.libPaths(old), add = TRUE)
+            .libPaths(lib)
+            vapply(smoke_required,
+                   function(p) isTRUE(requireNamespace(p, quietly = TRUE)), logical(1))
+          })
+          if (!all(smoke_load)) {
+            stop("smoke: bundled package is not loadable from rlib: ",
+                 paste(names(smoke_load)[!smoke_load], collapse = ", "))
+          }
+          cat("SMOKE: bundled required packages loadable:",
+              paste(smoke_required, collapse = ", "), "\n")
           .libPaths(c(lib, .libPaths()))
           timeout <- suppressWarnings(as.integer(Sys.getenv("SMOKE_TIMEOUT_SEC", "300"))); if (is.na(timeout) || timeout < 30) timeout <- 300
           serve <- function(appdir, lib, port) {
