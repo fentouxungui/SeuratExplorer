@@ -10,7 +10,7 @@
 <!-- badges: start -->
 
 [![](https://www.r-pkg.org/badges/version/SeuratExplorer)](https://cran.r-project.org/package=SeuratExplorer)
-[![](https://img.shields.io/badge/devel%20version-0.1.12-rossellhayes.svg)](https://github.com/fentouxungui/SeuratExplorer)
+[![](https://img.shields.io/badge/devel%20version-0.1.13-rossellhayes.svg)](https://github.com/fentouxungui/SeuratExplorer)
 [![](http://cranlogs.r-pkg.org/badges/grand-total/SeuratExplorer)](https://cran.r-project.org/package=SeuratExplorer)
 ![Badge](https://hitscounter.dev/api/hit?url=https%3A%2F%2Fgithub.com%2Ffentouxungui%2FSeuratExplorer&label=Visitor&icon=github&color=%23198754&message=&style=flat&tz=Asia%2FHong_Kong)
 [![](https://img.shields.io/github/languages/code-size/fentouxungui/SeuratExplorer.svg)](https://github.com/fentouxungui/SeuratExplorer)
@@ -67,8 +67,10 @@ Site](http://netinfo.nibs.ac.cn:666/SeuratExplorer/).
   single-cell data
 - **Multi-Assay Support**: Works with scRNA-seq, scATAC-seq, spatial,
   and multi-omics data
-- **Flexible Analysis**: Find markers, explore correlations, and
-  summarize features interactively
+- **Flexible Analysis**: Find cluster markers, conserved markers,
+  two-group DEGs (with optional covariates) and sample-level
+  (pseudobulk) DEGs, explore correlations, and summarize features
+  interactively
 - **Interactive Annotation**: Rename clusters, define
   gene-expression-based clusters, combine cluster annotations, and
   compute module scores (`AddModuleScore` or `AUCell`) — all from the
@@ -79,14 +81,14 @@ Site](http://netinfo.nibs.ac.cn:666/SeuratExplorer/).
 - **Publication-Ready Plots**: Download vector PDF figures sized to
   match the plot on screen
 - **Progress and Cancel**: Long-running analyses such as cluster
-  markers, top genes and top correlations show a progress bar and can be
-  cancelled at a safe point
+  markers, conserved markers, sample-level DEGs, top genes and top
+  correlations show a progress bar and can be cancelled at a safe point
 - **Batch Processing**: Analyze multiple genes/clusters simultaneously
 - **Real-time Results**: See changes immediately as you adjust
   parameters
 - **Data Export**: Download analysis results in CSV/Excel format, with a
-  two-line provenance block (timestamp and dataset, then the analysis and
-  main parameters) above each result table
+  two-line provenance block (timestamp and dataset, then the analysis
+  and main parameters) above each result table
 
 ## Installation
 
@@ -106,8 +108,8 @@ if (!require("BiocManager", quietly = TRUE)){
 }
 BiocManager::install(c("ComplexHeatmap", "MAST", "limma", "DESeq2", "AUCell"))
 
-# Install SeuratExplorer and presto from CRAN
-install.packages(c("SeuratExplorer", "presto"))
+# Install SeuratExplorer, presto and metap from CRAN
+install.packages(c("SeuratExplorer", "presto", "metap"))
 ```
 
 **System Requirements:**
@@ -492,39 +494,97 @@ patiently for results to complete. **Important**: Save your results
 before starting a new analysis, as previous results will be overwritten.
 Results can be downloaded in `csv` or `xlsx` format.
 
-#### Two analysis modes supported
+#### Four tabs, four questions
 
-- **Find markers for all clusters**: Identifies marker genes for each
-  cluster
+- **Cluster Markers**: `FindMarkers` for every cluster against the rest
+  of the dataset. Processes one cluster at a time, with a progress bar,
+  and can be cancelled between clusters.
 
-- **Calculate DEGs for custom groups**: Compare differential expression
-  between two user-defined groups. You can subset cells (with one or
-  more filter conditions, combined as an intersection) before
-  calculating DEGs between groups, then choose the group column and the
-  case/control levels. By default, all cells from both groups are used
+- **Conserved Markers**: `FindConservedMarkers`. The cluster is tested
+  against the rest of *each condition separately*, and the per-condition
+  p-values are combined with `metap::minimump`. A hit therefore means
+  “changed in the same direction in every condition”, which is what
+  makes a marker conserved rather than condition-specific. The panel
+  lists the conditions it will test, runs one cluster at a time with
+  progress and cancel, and reports any cluster/condition pair with fewer
+  than 3 cells as a warning. Only up-regulated markers are returned.
+  Because the test is run once per condition, the running time
+  multiplies with the number of conditions: for the model-based tests an
+  estimate is printed under the parameter line, and `MAST` is flagged
+  when it would take hours. Assay, test and thresholds come from
+  **Custom Parameters**; the covariate adjustment of the Two-group tab
+  is **not** applied here, because `FindConservedMarkers()` has no
+  `latent.vars`.
 
-Cluster-marker analysis processes one cluster at a time, shows a
-progress bar and can be cancelled between clusters. The two-group
-comparison runs as a single blocking step and cannot be interrupted once
-started.
+- **Two-group DEGs**: compare differential expression between two
+  user-defined groups. You can subset cells (with one or more filter
+  conditions, combined as an intersection) before calculating DEGs, then
+  choose the group column and the case/control levels. By default, all
+  cells from both groups are used. Covariates are supported (see below).
+
+- **Sample-level (pseudobulk)**: cells are summed into one profile per
+  biological sample before any test, so the sample - not the cell - is
+  the unit of replication, and cells from the same donor are never
+  treated as independent replicates. Choose the sample column, the
+  condition column, an optional cluster column (to run the comparison
+  inside each cluster), a reference level, and the minimum number of
+  cells per profile (default `10`; profiles below it are dropped and
+  reported). Tests: `DESeq2` on the summed counts (needs the `counts`
+  slot and the `DESeq2` package), or `wilcox` / `t` on the pseudobulk
+  values. Comparisons run one at a time and the run can be cancelled
+  after the current one.
+
+The two-group comparison runs as a single blocking step and cannot be
+interrupted once started.
 
 #### Custom parameters
 
 Before running the analysis you can adjust the following parameters (in
-the **Custom Parameters** tab):
+the **Custom Parameters** tab). They are shared by all four tabs:
 
 - **logFC threshold**: minimum log fold-change (default `0.1`)
 - **Test Use**: `wilcox`, `wilcox_limma`, `t`, `negbinom`, `poisson`,
-  `LR`, `MAST` (requires `MAST`), or `DESeq2` (requires `DESeq2`)
+  `LR`, `MAST` (requires `MAST`), or `DESeq2` (requires `DESeq2`). Under
+  the selector the app prints what the selected test actually fits, and
+  **Compare the tests** expands a table of all eight (model, when to use
+  it, pros and cons, covariate support).
 - **Min Pct**: minimum expression percentage for a gene to be tested
   (default `0.01`)
 - **Min Diff Pct**: minimum expression-percentage difference between
   groups (default `0`)
 
-Above the result table, a two-line provenance block shows which data and
-settings produced the table on screen: the first line carries the timestamp
-and the dataset name, the second (indented) the analysis name and the main
-parameters.
+#### Covariate adjustment
+
+Only tests that fit a design formula can adjust for a covariate. In
+Seurat that is `LR` (edgeR), `negbinom` and `poisson`; `wilcox`,
+`wilcox_limma`, `t` and `MAST` have no design formula, and Seurat’s
+`DESeq2` implementation fixes `design = ~group`. The app therefore never
+switches the test silently:
+
+- **Two-group DEGs**: while a covariate is selected, the tests that
+  cannot use it are disabled and the reason is shown next to the
+  selector; clearing the covariate re-enables them. Each covariate must
+  be a metadata column with at least two levels, without missing values,
+  not constant in the cells being compared, and not collinear with the
+  group column - a covariate that is a function of the grouping makes
+  the model unidentifiable, and edgeR then returns `p = 1` for every
+  gene without an error. These checks run before the test and are
+  reported instead of being left to the model.
+- **Sample-level (pseudobulk)**: a covariate turns the design into
+  `~ covariate + condition`, which only `DESeq2` can fit on this tab;
+  `wilcox` and `t` are greyed out with the same explanation, and
+  clearing the covariate re-enables them.
+
+Covariates are covariates of the *comparison*, not of the clustering: a
+cluster column that was produced with covariates does not pass them on
+automatically.
+
+#### Provenance
+
+Above the result table a two-line provenance block shows which data and
+settings produced the table on screen: the first line carries the
+timestamp and the dataset name, the second (indented) the analysis name
+and the main parameters.
 
 #### External gene annotation links (Only available for github version)
 
@@ -564,9 +624,7 @@ Entrez ID).
 > second group
 >
 > p_val_adj: Adjusted p-value, based on bonferroni correction using all
-> genes in the dataset
-
-### Top Expressed Features
+> genes in the dataset \### Top Expressed Features
 
 Highly expressed genes can reflect the main functions of cells. There
 are two approaches to identifying these genes: `Find Top Genes by Cell`
@@ -685,6 +743,17 @@ cluster. Supports both Pearson and Spearman correlation methods.
 
 - `All pairs in a gene list`: Calculates correlation values for all
   pairs in a user-provided gene list
+
+#### Scatter of two genes
+
+The results table and the scatter panel share one row of the page, so a
+correlation can be inspected without leaving it. Clicking a row in the
+results table loads that gene pair into the scatter below; two features
+can also be typed in by hand. Either axis can be a gene of the assay or
+a numeric metadata column, points can be coloured by a discrete metadata
+column (custom cluster colours are reused), the point size is adjustable
+for dense plots, and a loess curve can be added to judge whether the
+relation is linear.
 
 <img src="./inst/extdata/www/featurecorrelation.jpg" alt="" width="100%" />
 
@@ -1093,7 +1162,7 @@ SeuratExplorer is built upon excellent work by:
 
     #> R version 4.6.1 (2026-06-24 ucrt)
     #> Platform: x86_64-w64-mingw32/x64
-    #> Running under: Windows 11 x64 (build 26200)
+    #> Running under: Windows 11 x64 (build 26300)
     #> 
     #> Matrix products: default
     #>   LAPACK version 3.12.1

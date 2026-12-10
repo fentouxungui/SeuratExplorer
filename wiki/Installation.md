@@ -16,8 +16,8 @@ SeuratExplorer is on CRAN. Install the optional Bioconductor and CRAN dependenci
 if (!require("BiocManager", quietly = TRUE)) install.packages("BiocManager")
 BiocManager::install(c("ComplexHeatmap", "MAST", "limma", "DESeq2", "AUCell", "Signac"))
 
-# presto (used for fast marker detection) is on CRAN
-install.packages("presto")
+# presto (fast marker detection) and metap (p-value combination for conserved markers) are on CRAN
+install.packages(c("presto", "metap"))
 
 install.packages("SeuratExplorer")
 ```
@@ -40,7 +40,8 @@ These enable specific features and are used conditionally:
 | `presto` | Fast `wilcox` marker tests in DEG analysis |
 | `MAST` | `test.use = "MAST"` in DEG analysis |
 | `limma` | `test.use = "wilcox_limma"` / limma-based tests |
-| `DESeq2` | `test.use = "DESeq2"` in DEG analysis |
+| `DESeq2` | `test.use = "DESeq2"` in DEG analysis, and the sample-level (pseudobulk) tests |
+| `metap` | `Conserved Markers` (combines the per-condition p-values with `minimump`) |
 | `Signac` | Feature annotations for ATAC assays in **Search Features** |
 
 ## Verify
