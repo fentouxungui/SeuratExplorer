@@ -1570,7 +1570,7 @@ explorer_body_ui <- function(tab_list){
                                                  h4(style = "margin: 0; color: #1D4ED8; font-weight: 600;", "Scatter of two genes")
                                                ),
                                                tags$small(style = "color: #5C636A;",
-                                                          "Click a row in the table above to load that gene pair.")
+                                                          "Click a row in the left table to load that gene pair.")
                                              )
                                            ),
                                            div(
@@ -2339,20 +2339,20 @@ explorer_global_css <- function() {
           body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
           }
-  
+
           /* Reserve the vertical scrollbar so auto-sized plots cannot feed a
              scrollbar-appears/disappears loop back into their measured width. */
           html {
             overflow-y: scroll;
             scrollbar-gutter: stable;
           }
-  
+
           /* Sidebar menu: compact spacing */
           .sidebar-menu .treeview-menu li a {
             white-space: nowrap;
             padding: 4px 5px 4px 12px !important;
           }
-  
+
           /* Panels sit at one fixed depth. A pointer passing over the page is
              not a state change, so the card does not lift on hover. */
           .box {
@@ -2626,48 +2626,48 @@ explorer_global_css <- function() {
             background-image: none !important;
             box-shadow: none !important;
           }
-  
+
           /* Modal Dialog Styles */
           .modal-content {
             border-radius: 8px;
             box-shadow: 0 10px 25px rgba(0,0,0,0.15);
           }
-  
+
           .modal-header {
             border-radius: 8px 8px 0 0;
             padding: 16px 20px;
           }
-  
+
           .modal-body {
             padding: 20px;
           }
-  
+
           .modal-footer {
             border-top: 1px solid #dee2e6;
             padding: 16px 20px;
           }
-  
+
           .modal-footer .btn {
             border-radius: 6px;
             padding: 8px 16px;
             font-weight: 500;
           }
-  
+
           /* Collapsible parameter group styles */
           summary::-webkit-details-marker,
           summary::marker {
             display: none;
           }
-  
+
           .param-group-chevron {
             transition: transform 0.18s ease;
             display: inline-block;
           }
-  
+
           details:not([open]) .param-group-chevron {
             transform: rotate(-90deg);
           }
-  
+
           /* Accessibility: AA text tokens and fixed shinydashboard surfaces */
           :root {
             /* Two names, one blue: #2563EB was a third near-identical value.
@@ -2688,17 +2688,17 @@ explorer_global_css <- function() {
             --se-border: #cfd8e3;
             --se-focus: #1D4ED8;
           }
-  
+
           .skin-blue .main-header .navbar,
           .skin-blue .main-header .logo,
           .skin-blue .main-header .logo:hover {
             background-color: #256b8e !important;
           }
-  
+
           .sidebar-menu .treeview-menu > li > a {
             color: #c4d1d8 !important;
           }
-  
+
           /* Current page in the sidebar. The muted colour above applies to every
              sub-item link with !important, which also hid the built-in active
              state; restate it explicitly so the selected page is obvious. */
@@ -2710,7 +2710,7 @@ explorer_global_css <- function() {
             font-weight: 600;
             box-shadow: inset 3px 0 0 #67c1e8;
           }
-  
+
           .box.box-solid.box-primary > .box-header {
             background-color: #256b8e !important;
           }
@@ -2724,25 +2724,25 @@ explorer_global_css <- function() {
           .box.box-solid.box-primary {
             border-color: var(--se-accent);
           }
-  
+
           .label-info,
           .badge-info {
             background-color: #0e7490 !important;
             color: #fff !important;
           }
-  
+
           .sidebar-menu .label-info {
             font-size: 10px !important;
             padding: 2px 4px !important;
           }
-  
+
           .btn-primary,
           .btn-primary:visited {
             background-color: #256b8e !important;
             border-color: #256b8e !important;
             color: #fff !important;
           }
-  
+
           /* actionButton wraps its label in .action-label. Do not paint that
              inner span: it must stay transparent over the button surface. */
           .btn-primary .action-label,
@@ -2762,13 +2762,13 @@ explorer_global_css <- function() {
             background-color: #1e576f !important;
             border-color: #1e576f !important;
           }
-  
+
           .btn-info {
             background-color: #0e7490 !important;
             border-color: #0e7490 !important;
             color: #fff !important;
           }
-  
+
           .btn-info .action-label {
             background-color: transparent !important;
             color: #fff !important;
@@ -2781,14 +2781,14 @@ explorer_global_css <- function() {
             background-color: #0b5f78 !important;
             border-color: #0b5f78 !important;
           }
-  
+
           .btn-warning,
           .btn-warning:visited {
             background-color: #B45309 !important;
             border-color: #B45309 !important;
             color: #fff !important;
           }
-  
+
           .btn-warning .action-label,
           .btn-warning a {
             background-color: transparent !important;
@@ -2802,7 +2802,7 @@ explorer_global_css <- function() {
             background-color: #92400e !important;
             border-color: #92400e !important;
           }
-  
+
           /* Canvas: a step darker than white, so the white result cards read as
              raised surfaces instead of merging into the page. `body` raises the
              specificity over AdminLTE's own .content-wrapper rule. */
@@ -2815,14 +2815,14 @@ explorer_global_css <- function() {
           .content-wrapper a {
             color: var(--se-primary-text);
           }
-  
+
           #ClusterColorClearSaved {
             color: #B42318 !important;
             min-height: 24px;
             line-height: 24px;
             padding: 4px 0;
           }
-  
+
           .bootstrap-select .filter-option-inner-inner,
           .bootstrap-select .bs-placeholder,
           .selectize-control .bs-placeholder,
@@ -2830,19 +2830,19 @@ explorer_global_css <- function() {
           .selectize-control .selectized {
             color: var(--se-muted-text) !important;
           }
-  
+
           input[id$='-selectized'] {
             min-width: 24px !important;
             min-height: 24px !important;
           }
-  
+
           .irs-single,
           .irs-from,
           .irs-to {
             background-color: #256b8e !important;
             color: #fff !important;
           }
-  
+
           .irs-bar {
             border-color: #256b8e !important;
             background-color: #256b8e !important;
@@ -2876,13 +2876,13 @@ explorer_global_css <- function() {
           .ui-resizable-se:hover {
             background-color: #94a3b8 !important;
           }
-  
+
           .form-control,
           .form-control:disabled,
           .form-control[readonly] {
             color: #495057;
           }
-  
+
           .form-control::placeholder {
             color: var(--se-muted-text) !important;
             opacity: 1;
@@ -2912,7 +2912,7 @@ explorer_global_css <- function() {
           .radio input[type='radio'] {
             accent-color: var(--se-accent);
           }
-  
+
           .se-sr-only {
             position: absolute;
             width: 1px;
@@ -2924,18 +2924,18 @@ explorer_global_css <- function() {
             white-space: nowrap;
             border: 0;
           }
-  
+
           .box-tools .btn-box-tool {
             min-width: 28px;
             min-height: 28px;
             padding: 3px 4px;
           }
-  
+
           .box-body details > summary {
             min-height: 32px;
             padding: 4px 0;
           }
-  
+
           /* One focus ring for every interactive element, drawn outside the
              element so a panel's overflow never clips it. */
           .param-group-summary:focus-visible,
@@ -2950,29 +2950,29 @@ explorer_global_css <- function() {
             outline-offset: 2px;
             border-radius: 4px;
           }
-  
+
           .selectize-control .selectize-input {
             min-height: 32px;
           }
-  
+
           .selectize-control .selectized {
             min-width: 24px !important;
             min-height: 24px !important;
           }
-  
+
           /* Keep native checkbox/radio sizing: Bootstrap positions the input
              with a negative margin, so enlarging it overlaps the label text. */
           .checkbox,
           .radio {
             min-height: 24px;
           }
-  
+
           .checkbox label,
           .radio label {
             min-height: 24px;
             line-height: 24px;
           }
-  
+
           /* tabBox title row.
              shinydashboard renders the tabBox() `title` as a right-floated
              <li class='header'> inside the tab strip, so it competes with the tab
@@ -2986,7 +2986,7 @@ explorer_global_css <- function() {
             flex-wrap: wrap;
             align-items: flex-end;
           }
-  
+
           [id$='tabbox-container'] .nav-tabs-custom > ul.nav-tabs > li.header {
             order: -1;
             flex: 0 0 100%;
@@ -2998,7 +2998,7 @@ explorer_global_css <- function() {
             font-size: inherit;
             border: none;
           }
-  
+
           /* Step card: header + plain form body. Used by the Top Genes page,
              where the two ranking modes are a segmented control rather than a
              tab strip, so the card keeps a single closed outline. */
@@ -3010,7 +3010,7 @@ explorer_global_css <- function() {
             border-radius: 8px;
             box-shadow: 0 1px 3px rgba(0,0,0,0.06);
           }
-  
+
           .se-step-header {
             display: flex;
             align-items: center;
@@ -3020,7 +3020,7 @@ explorer_global_css <- function() {
             padding: 14px 20px 12px 20px;
             border-bottom: 1px solid #eef2f7;
           }
-  
+
           .se-step-header h4 {
             margin: 0;
             font-size: 18px;
@@ -3029,11 +3029,11 @@ explorer_global_css <- function() {
                halves of the page read as the same role. */
             color: #047857;
           }
-  
+
           .se-step-body {
             padding: 20px;
           }
-  
+
           .se-step-body .control-label,
           .se-step-body .se-field-label {
             display: block;
@@ -3118,7 +3118,7 @@ explorer_global_css <- function() {
                edge of the card. */
             margin-top: auto;
           }
-  
+
           .se-hint {
             margin: 8px 0 0 0;
             color: #5C636A;
@@ -3164,7 +3164,7 @@ explorer_global_css <- function() {
             padding-top: 0;
             border-top: 0;
           }
-  
+
           /* Sample-level (pseudobulk): the two steps sit side by side with a
              dashed rule between them, and stack below the md breakpoint. */
           .se-pb-split {
@@ -3172,23 +3172,23 @@ explorer_global_css <- function() {
             align-items: flex-start;
             gap: 28px;
           }
-  
+
           .se-pb-split > .se-pb-col {
             flex: 1 1 0;
             min-width: 0;
           }
-  
+
           .se-pb-divider {
             align-self: stretch;
             border-left: 1px dashed #cbd5e1;
           }
-  
+
           @media (max-width: 991px) {
             .se-pb-split {
               flex-direction: column;
               gap: 16px;
             }
-  
+
             .se-pb-divider {
               align-self: auto;
               width: 100%;
@@ -3196,13 +3196,13 @@ explorer_global_css <- function() {
               border-top: 1px dashed #cbd5e1;
             }
           }
-  
+
           .se-actions {
             display: flex;
             justify-content: center;
             margin-top: 16px;
           }
-  
+
           /* Short usage banner shown at the top of a page. */
           .se-page-hint {
             position: relative;
@@ -3220,7 +3220,7 @@ explorer_global_css <- function() {
             font-size: 13px;
             line-height: 1.5;
           }
-  
+
           .se-page-hint-close {
             position: absolute;
             top: 50%;
@@ -3236,13 +3236,13 @@ explorer_global_css <- function() {
             opacity: 0.65;
             border-radius: 4px;
           }
-  
+
           .se-page-hint-close:hover,
           .se-page-hint-close:focus {
             opacity: 1;
             background: rgba(30, 64, 175, 0.12);
           }
-  
+
           /* Floating control that brings the page hints back after they were
              dismissed; only visible while the hints are hidden. */
           .se-hint-toggle {
@@ -3266,12 +3266,12 @@ explorer_global_css <- function() {
             align-items: center;
             justify-content: center;
           }
-  
+
           .se-hint-toggle:hover,
           .se-hint-toggle:focus {
             background: #dbeafe;
           }
-  
+
           /* Placeholder shown in a results area before the first analysis run. */
           .se-empty-state {
             display: flex;
@@ -3289,12 +3289,12 @@ explorer_global_css <- function() {
             font-size: 13px;
             text-align: center;
           }
-  
+
           /* Collapsible column guide shown above result tables. */
           .se-colguide {
             margin: 0 0 10px 0;
           }
-  
+
           .se-colguide > summary {
             display: inline-flex;
             align-items: center;
@@ -3305,32 +3305,32 @@ explorer_global_css <- function() {
             font-weight: 600;
             list-style: none;
           }
-  
+
           .se-colguide > summary::-webkit-details-marker {
             display: none;
           }
-  
+
           .se-colguide[open] > summary {
             margin-bottom: 8px;
           }
-  
+
           .se-colguide-table {
             margin: 0;
             font-size: 13px;
             max-width: 900px;
           }
-  
+
           .se-colguide-table > thead > tr > th {
             color: #374151;
             font-weight: 600;
             border-top: none;
           }
-  
+
           .se-colguide-table > tbody > tr > td {
             color: #5C636A;
             vertical-align: top;
           }
-  
+
           .se-colguide-raw {
             display: block;
             /* #9CA3AF sat at 2.6:1 on white; this tone clears 4.5:1. */
@@ -3338,7 +3338,7 @@ explorer_global_css <- function() {
             font-size: 11px;
             margin-top: 2px;
           }
-  
+
           /* Segmented method switch (#TopGenesMethod).
              shinyWidgets gives every button the same btn-<status> class, and the
              global .btn-primary rule paints them all with !important, so the
@@ -3347,7 +3347,7 @@ explorer_global_css <- function() {
           #TopGenesMethod .btn-group {
             display: inline-flex;
           }
-  
+
           #TopGenesMethod .btn-group > .btn {
             background: #ffffff !important;
             background-image: none !important;
@@ -3360,11 +3360,11 @@ explorer_global_css <- function() {
             margin: 0 12px 0 0 !important;
             padding: 8px 16px;
           }
-  
+
           #TopGenesMethod .btn-group > .btn:hover:not(.active) {
             background: #f3f6fb !important;
           }
-  
+
           #TopGenesMethod .btn-group > .btn.active {
             background: #1D4ED8 !important;
             border-color: #1D4ED8 !important;
@@ -3374,7 +3374,7 @@ explorer_global_css <- function() {
             position: relative;
             z-index: 2;
           }
-  
+
           /* Two-column analysis pages (3/12 settings + 9/12 content).
              Bootstrap's two 15px gutters left a 30px channel between the two
              panels, wider than the 8px gap each page has between its Information
@@ -3387,7 +3387,7 @@ explorer_global_css <- function() {
             #featurecorrelation-main-row > .col-md-3 {
               padding-right: 4px !important;
             }
-  
+
             #topgenes-main-row > .col-md-9,
             #featuresummary-main-row > .col-md-9,
             #featurecorrelation-main-row > .col-md-9 {
@@ -3450,7 +3450,7 @@ explorer_global_css <- function() {
           #featurecorrelationtabbox-container .nav-tabs-custom > ul.nav-tabs > li.header {
             padding-top: 4px;
           }
-  
+
           /* Responsive optimization */
           @media (max-width: 768px) {
             .content-wrapper {
@@ -3688,7 +3688,7 @@ explorer_global_scripts <- function() {
           (function() {
             var lastWidth = null;
             var timer = null;
-    
+
             function sendWidth(width) {
               clearTimeout(timer);
               timer = setTimeout(function() {
@@ -3698,7 +3698,7 @@ explorer_global_scripts <- function() {
                 }
               }, 200);
             }
-    
+
             function measure() {
               var el = document.getElementById('dimplot_plot_container');
               if (!el) return;
@@ -3711,7 +3711,7 @@ explorer_global_scripts <- function() {
                 sendWidth(width);
               }
             }
-    
+
             if (window.ResizeObserver) {
               var observer = new ResizeObserver(measure);
               var tries = 0;
@@ -3733,14 +3733,14 @@ explorer_global_scripts <- function() {
         tags$script(HTML("
           (function() {
             document.documentElement.lang = 'en';
-    
+
             function fixA11y() {
               // shinydashboard puts aria-selected on navigation links, where it is
               // not an allowed attribute. The visual active state is class-based.
               document.querySelectorAll('.sidebar-menu a[aria-selected]').forEach(function(a) {
                 a.removeAttribute('aria-selected');
               });
-    
+
               // Font Awesome icons carry aria-label with role=presentation. Keep
               // them decorative, but preserve the control name when the icon is
               // the only content of a button/link.
@@ -3756,7 +3756,7 @@ explorer_global_scripts <- function() {
                 i.removeAttribute('aria-label');
                 i.setAttribute('aria-hidden', 'true');
               });
-    
+
               // colourpicker renders label=NULL. Associate every picker with the
               // visible cluster label in the same row.
               document.querySelectorAll('input[id^=\"clustercolor_\"]').forEach(function(input) {
@@ -3766,14 +3766,14 @@ explorer_global_scripts <- function() {
                 var text = label ? label.textContent.trim() : '';
                 input.setAttribute('aria-label', text ? 'Color for ' + text : 'Cluster color');
               });
-    
+
               // The header GitHub dropdown is icon-only.
               document.querySelectorAll('.main-header .dropdown-toggle').forEach(function(a) {
                 if (!a.getAttribute('aria-label') && a.querySelector('.fa-github')) {
                   a.setAttribute('aria-label', 'GitHub repositories');
                 }
               });
-    
+
               // Legacy shinyWidgets::downloadBttn wraps an empty Shiny download
               // link in a button. Keep the link out of the tab order.
               document.querySelectorAll('.bttn .shiny-download-link').forEach(function(a) {
@@ -3783,7 +3783,7 @@ explorer_global_scripts <- function() {
                 a.setAttribute('aria-live', 'off');
               });
             }
-    
+
             fixA11y();
             new MutationObserver(fixA11y).observe(document.body, {
               childList: true,
