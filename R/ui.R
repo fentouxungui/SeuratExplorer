@@ -282,11 +282,14 @@ param_hints <- function() {
     ClusterColorPalette = "Apply a preset palette as a starting point; individual colors can be adjusted afterwards.",
     ClusterColorShowLabels = "Print cluster names in the preview.",
     ClusterColorLabelSize = "Font size of the labels in the preview.",
+    ClusterColorsPreviewReduction = "Embedding used only for the preview plot; the colour assignment is unchanged.",
     ClusterColorImportFile = "CSV with two columns, cluster and color, to reuse a palette.",
     geneclustersGeneSymbol = "Gene or metadata column whose values are split into groups.",
     GeneclustersAssay = "Assay used to read the gene expression values.",
     geneclustersSlot = "Slot read from the assay.",
     geneclustersCutoffs = "Comma-separated cutoffs that split the expression range into groups.",
+    geneclustersBins = "Number of histogram bins (default 50). More bins separate the sparse high-expression tail.",
+    geneclustersYAxis = "Scale of the cell-count axis. Square root and pseudo-log compress the dominant zero / near-zero bin; the bin values, the tick labels and the cutoff classification are unchanged.",
     CombinedClusterResolution = "First cluster resolution to combine.",
     CombinedClusterResolutionSecond = "Second cluster resolution to combine.",
     CombinedClusterConnector = "Text placed between the two labels when they are joined.",
@@ -1850,6 +1853,10 @@ explorer_body_ui <- function(tab_list){
           div(
             class = "box-body",
             style = "padding: 20px;",
+            # Same pattern as the Cluster Cells preview: the embedding used for the
+            # preview can be switched without touching the colour assignment.
+            div(style = "display: flex; align-items: center; gap: 10px; margin-bottom: 8px;",
+              uiOutput("ClusterColorsPreviewReduction.UI")),
             withSpinner(plotOutput("clustercolors_preview", height = "520px")),
             p("Colors are applied to Dim Reduction Plot, Violin Plot (un-split and side-by-side split), Cell Percentage Plot, Ridge Plot (colored by cluster), the Heatmap Cell Level group bar and the Average Heatmap annotation bar. Split violins use the colors saved for the Split by variable.",
               style = "font-size: 12px; color: #5C636A; margin-top: 10px;")
@@ -1868,6 +1875,9 @@ explorer_body_ui <- function(tab_list){
     div(class = "row se-tight-row",
       box(title = "Gene Expression Histogram",
         plotOutput("geneclusters_histogram"),
+        div(style = "display:inline-block; float:right",
+            downloadButton("geneclustersHistogramDownload", label = "Download PDF",
+                           class = "btn-default btn-action")),
         width = 9, status = "primary", collapsible = TRUE, solidHeader = TRUE),
       box(title = div(
             icon("sliders-h"),
@@ -1882,6 +1892,16 @@ explorer_body_ui <- function(tab_list){
         ),
         withSpinner(uiOutput("GeneclustersAssays.UI"), proxy.height = "10px"),
         withSpinner(uiOutput("geneclustersAssaySlots.UI"), proxy.height = "10px"),
+        div(style = "margin-top: 12px;",
+          numericInput("geneclustersBins", "Histogram bins:", value = 50,
+                       min = 5, max = 500, step = 5, width = '100%'),
+          selectInput("geneclustersYAxis", "Y axis scale:",
+                      choices = list(
+                        "Linear" = c("Cell count (default)" = "linear"),
+                        "Non-linear" = c("Square root" = "sqrt",
+                                         "Log (pseudo-log)" = "pseudo_log")),
+                      selected = "linear", width = '100%')
+        ),
         div(style = "margin-top: 15px;",
           actionButton("geneclustersPlotHistogram", label = "Generate Histogram",
             icon = icon("chart-bar"), class = "btn-primary btn-action",
@@ -3532,6 +3552,37 @@ explorer_global_css <- function() {
             -webkit-text-fill-color: #212529 !important;
             background-color: #ffffff !important;
             caret-color: var(--se-accent);
+          }
+
+          /* Editable mapping tables keep one column width from the first paint
+             to the last edit. The browser's default table layout sizes a column
+             from its contents, and the inline editor DT drops into a cell is an
+             <input> whose intrinsic width is wider than the text it replaces:
+             opening the editor used to widen that column and shrink its
+             neighbour, and the column kept the wider size after the commit
+             because DataTables measured that layout on the next draw.
+             se-fixed-table (set by editable_mapping_datatable()) makes the
+             layout fixed, so the percentages declared through columnDefs decide
+             the column widths and cell contents can no longer move them. */
+          table.se-fixed-table {
+            table-layout: fixed;
+            width: 100%;
+          }
+
+          /* The editor fills its cell instead of dictating its width; the border
+             box keeps its padding and caret inside the column. */
+          table.se-fixed-table td input,
+          table.se-fixed-table td textarea,
+          table.se-fixed-table td select {
+            width: 100%;
+            max-width: 100%;
+            box-sizing: border-box;
+          }
+
+          /* A long unbroken name wraps inside its column instead of spilling
+             over the neighbouring cell. */
+          table.se-fixed-table td {
+            overflow-wrap: anywhere;
           }
 
           @media (prefers-reduced-motion: reduce) {

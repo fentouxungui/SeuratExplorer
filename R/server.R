@@ -109,18 +109,81 @@ editable_dt_enter_callback <- function() {
   ")
 }
 
-# One definition of the editable-table configuration, so the three mapping
-# tables keep the same structure, formatting and edit behaviour.
-editable_mapping_datatable <- function(data, disable_columns, info) {
+# One definition of the editable-table configuration, so the three mapping tables
+# (Rename Clusters, Gene Based Cluster, Combination Based Cluster) keep the same
+# structure, formatting and edit behaviour.
+#
+# Column widths are fixed on purpose: the browser's default auto layout sizes a
+# column from its contents, and the inline editor DT drops into a cell is an
+# <input> whose intrinsic width is wider than the text it replaces, so opening the
+# editor widened that column and shrank its neighbour, and the column stayed wide
+# after the commit because DataTables measured the wider layout on the next draw.
+# autoWidth = FALSE switches off DataTables' content-based width calculation,
+# `widths` is applied through columnDefs, and the app CSS (table.se-fixed-table)
+# puts the table into a fixed layout where those declared widths are
+# authoritative.
+editable_mapping_datatable <- function(data, disable_columns, info, widths = NULL) {
+  if (is.null(widths) || length(widths) != ncol(data)) {
+    widths <- rep(paste0(format(100 / max(1L, ncol(data)), digits = 4), "%"), ncol(data))
+  }
   DT::datatable(
     data,
+    class = "display se-fixed-table",
     editable = list(target = 'cell', disable = list(columns = disable_columns)),
     selection = "single",
     options = list(dom = 'lrtip', lengthChange = FALSE, pageLength = -1,
-                   language = list(info = info)),
+                   language = list(info = info),
+                   autoWidth = FALSE,
+                   columnDefs = lapply(seq_along(widths), function(i) {
+                     list(targets = i - 1L, width = widths[[i]])
+                   })),
     rownames = FALSE,
     callback = editable_dt_enter_callback()
   )
+}
+
+# Y-axis choices for the Gene Based Cluster histogram. "linear" keeps the cell
+# count axis as it always was; the non-linear options compress the bin that
+# holds the zero / near-zero cells so the sparsely populated tail stays
+# visible. Ticks are always labelled with real cell counts (ggplot2
+# inverse-transforms them), so a compressed axis cannot be misread as raw
+# counts.
+genecluster_y_scale <- function(scale = "linear") {
+  if (identical(scale, "sqrt")) {
+    return(ggplot2::scale_y_sqrt(
+      breaks = scales::breaks_pretty(n = 5),
+      labels = scales::label_number(accuracy = 1),
+      expand = ggplot2::expansion(mult = c(0, 0.05))))
+  }
+  if (identical(scale, "pseudo_log")) {
+    return(ggplot2::scale_y_continuous(
+      trans = scales::pseudo_log_trans(sigma = 1),
+      breaks = genecluster_pseudo_log_breaks,
+      labels = scales::label_number(accuracy = 1),
+      expand = ggplot2::expansion(mult = c(0, 0.05))))
+  }
+  ggplot2::scale_y_continuous(
+    breaks = scales::breaks_pretty(n = 5),
+    labels = scales::label_number(accuracy = 1),
+    expand = ggplot2::expansion(mult = c(0, 0.05)))
+}
+
+genecluster_y_label <- function(scale = "linear") {
+  if (identical(scale, "sqrt")) return("Cell Count (√ scale)")
+  if (identical(scale, "pseudo_log")) return("Cell Count (pseudo-log scale)")
+  "Cell Count"
+}
+
+# Tick positions for the pseudo-log axis. ggplot2 passes the raw data limits and
+# labels the axis with the values returned here, so the candidates are real cell
+# counts; the list is thinned so a compressed axis does not end up with ten
+# labels. Without it the ticks land on values such as 3.2 cells.
+genecluster_pseudo_log_breaks <- function(limits) {
+  candidates <- c(0, 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000)
+  keep <- candidates[candidates >= min(limits) & candidates <= max(limits)]
+  if (length(keep) < 3) return(scales::breaks_extended(n = 4L)(limits))
+  if (length(keep) > 7) keep <- keep[unique(round(seq(1, length(keep), length.out = 7)))]
+  keep
 }
 
 # Display metadata for the DEGs table (columns depend on the Seurat test used).
@@ -5376,6 +5439,10 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     data.frame(condition = character(0), name = character(0), stringsAsFactors = FALSE))
   geneclusters_histogram_ready <- reactiveVal(FALSE)
   geneclusters_table_ready <- reactiveVal(FALSE)
+  # Bumped to force the DT widget to repaint the seed once the panel that
+  # holds the table is visible again; see the note in the Apply Cutoffs
+  # observer.
+  geneclusters_table_render <- reactiveVal(0)
 
   output$geneclusters_histogram_ready <- reactive({ geneclusters_histogram_ready() })
   output$geneclusters_table_ready <- reactive({ geneclusters_table_ready() })
@@ -5387,19 +5454,72 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   # the table and close an editor Enter has just opened; a new cutoff run
   # refreshes the seed and therefore the table.
   output$geneclusters_table <- DT::renderDataTable({
+    geneclusters_table_render() # repaint trigger, see Apply Cutoffs
     editable_mapping_datatable(
       geneclusters_table_seed(), 0,
       paste0("Double-click '-' to start editing; Enter confirms and opens the ",
-             "next row. Allowed: letters, numbers, spaces, -, + and _."))
+             "next row. Allowed: letters, numbers, spaces, -, + and _."),
+      widths = c("56%", "44%"))
   }, server = FALSE)
 
-  # Default placeholder histogram
+  # Gene expression histogram: one definition for every state (the placeholder
+  # before a gene has been read, the plot afterwards). It used to be
+  # re-registered from the Generate Histogram and Apply Cutoffs handlers, so every
+  # display option had to be wired into each copy; reading the reactive state here
+  # keeps the bin count, the y-axis scale, the cutoff lines and the download cache
+  # in sync, and lets the display options take effect without pressing a button.
   output$geneclusters_histogram <- renderPlot({
-    ggplot2::ggplot() +
-      ggplot2::annotate('text', x = 0, y = 0, label = 'Enter a gene symbol or numeric metadata column,\nthen click "Generate Histogram".',
-                        color = 'darkgrey', size = 6) +
-      ggplot2::theme_void()
+    plot_w <- num_or(session$clientData$output_geneclusters_histogram_width, 800)
+    plot_h <- num_or(session$clientData$output_geneclusters_histogram_height, 480)
+    expr_vals <- geneclusters_expr()
+
+    if (is.null(expr_vals)) {
+      # Nothing read yet: keep the instruction slide, and cache it so the
+      # download button always has something to write.
+      p <- ggplot2::ggplot() +
+        ggplot2::annotate('text', x = 0, y = 0, label = 'Enter a gene symbol or numeric metadata column,\nthen click "Generate Histogram".',
+                          color = 'darkgrey', size = 6) +
+        ggplot2::theme_void()
+    } else {
+      gene <- geneclusters_expr_gene()
+      bins <- round(num_or(input$geneclustersBins, 50))
+      bins <- max(2, min(500, bins))
+      y_scale <- input$geneclustersYAxis
+      if (is.null(y_scale) || length(y_scale) != 1L || is.na(y_scale) ||
+          !y_scale %in% c("linear", "sqrt", "pseudo_log")) {
+        y_scale <- "linear"
+      }
+
+      p <- ggplot2::ggplot(data.frame(expr = expr_vals), ggplot2::aes(x = expr)) +
+        ggplot2::geom_histogram(bins = bins, fill = "#3b82f6", alpha = 0.7, color = "white") +
+        ggplot2::labs(x = gene, y = genecluster_y_label(y_scale),
+                      title = paste("Expression of", gene)) +
+        genecluster_y_scale(y_scale) +
+        ggplot2::theme_bw() +
+        ggplot2::theme(plot.title = ggplot2::element_text(hjust = 0.5, face = "bold"))
+      cuts <- geneclusters_cutoffs()
+      if (!is.null(cuts) && length(cuts) > 0) {
+        for (cval in cuts) {
+          p <- p + ggplot2::geom_vline(xintercept = cval, color = "#B42318", linetype = "dashed", linewidth = 1)
+        }
+      }
+    }
+
+    store_plot(plot_cache, "geneclusters_histogram", p, plot_w, plot_h)
+    p
   })
+
+  # Download the histogram exactly as shown (same bins, y-axis scale and cutoff
+  # lines) at the size the browser drew it.
+  output$geneclustersHistogramDownload <- downloadHandler(
+    filename = function() {
+      gene <- geneclusters_expr_gene()
+      if (is.null(gene) || !nzchar(gene)) gene <- "gene"
+      paste0("gene-expression-histogram-", gsub("[^A-Za-z0-9._-]", "_", gene), ".pdf")
+    },
+    content = function(file) {
+      save_cached_plot(plot_cache, "geneclusters_histogram", file)
+    })
 
   # Generate histogram
   observeEvent(input$geneclustersPlotHistogram, {
@@ -5442,26 +5562,17 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     geneclusters_cutoffs(NULL)
     geneclusters_table_ready(FALSE)
 
-    output$geneclusters_histogram <- renderPlot({
-      p <- ggplot2::ggplot(data.frame(expr = geneclusters_expr()), ggplot2::aes(x = expr)) +
-        ggplot2::geom_histogram(bins = 50, fill = "#3b82f6", alpha = 0.7, color = "white") +
-        ggplot2::labs(x = gene, y = "Cell Count", title = paste("Expression of", gene)) +
-        ggplot2::theme_bw() +
-        ggplot2::theme(plot.title = ggplot2::element_text(hjust = 0.5, face = "bold"))
-      cuts <- geneclusters_cutoffs()
-      if (!is.null(cuts) && length(cuts) > 0) {
-        for (cval in cuts) {
-          p <- p + ggplot2::geom_vline(xintercept = cval, color = "#B42318", linetype = "dashed", linewidth = 1)
-        }
-      }
-      p
-    })
     geneclusters_histogram_ready(TRUE)
   })
 
   # Apply cutoffs
   observeEvent(input$geneclustersApplyCutoffs, {
     req(geneclusters_expr())
+
+    # A new gene hides the table until the cutoffs are applied again (see the
+    # Generate Histogram handler), so on this run the widget cannot paint the
+    # payload we are about to send. Remember that to schedule a repaint below.
+    table_was_hidden <- !isTRUE(isolate(geneclusters_table_ready()))
 
     cuts_text <- trimws(unlist(strsplit(input$geneclustersCutoffs, ",")))
     cuts <- suppressWarnings(as.numeric(cuts_text))
@@ -5489,22 +5600,40 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
       conditions[n + 1] <- paste0("> ", cuts[n])
     }
 
-    df <- data.frame(condition = conditions, name = rep("-", n + 1), stringsAsFactors = FALSE)
+    # Re-applying the same cutoffs is the normal next step after switching to
+    # another gene, so keep the group names the user already gave these
+    # conditions: resetting them to "-" threw real input away and made Check
+    # reject a table that still looked complete on screen. Only a change in the
+    # classification itself clears the names.
+    previous <- geneclusters_table_df()
+    names_carried <- rep("-", n + 1)
+    if (is.data.frame(previous) &&
+        all(c("condition", "name") %in% colnames(previous)) &&
+        nrow(previous) == length(conditions) &&
+        identical(as.character(previous$condition), conditions)) {
+      names_carried <- as.character(previous$name)
+      names_carried[is.na(names_carried)] <- "-"
+    }
+
+    df <- data.frame(condition = conditions, name = names_carried, stringsAsFactors = FALSE)
     geneclusters_table_df(df)
     geneclusters_table_seed(df)
     geneclusters_table_ready(TRUE)
 
-    # Update histogram with cutoff lines
-    gene <- geneclusters_expr_gene()
-    output$geneclusters_histogram <- renderPlot({
-      p <- ggplot2::ggplot(data.frame(expr = geneclusters_expr()), ggplot2::aes(x = expr)) +
-        ggplot2::geom_histogram(bins = 50, fill = "#3b82f6", alpha = 0.7, color = "white") +
-        ggplot2::geom_vline(xintercept = cuts, color = "#B42318", linetype = "dashed", linewidth = 1) +
-        ggplot2::labs(x = gene, y = "Cell Count", title = paste("Expression of", gene)) +
-        ggplot2::theme_bw() +
-        ggplot2::theme(plot.title = ggplot2::element_text(hjust = 0.5, face = "bold"))
-      p
-    })
+    # Shiny applies output values before it re-evaluates conditionalPanels in
+    # the same flush, and a widget inside a hidden panel has no size, so
+    # DataTables stores the new payload instead of painting it (DT option
+    # lazyRender). It paints it later from its resize() method, which Shiny
+    # only calls on a size change -- and reopening the panel at the size it had
+    # before is no size change. The widget could therefore keep showing the
+    # previous rows and names while the server had already moved on. Bumping
+    # the render key after this flush repaints the table with the data the
+    # server will actually validate.
+    if (table_was_hidden) {
+      session$onFlushed(function() {
+        geneclusters_table_render(isolate(geneclusters_table_render()) + 1)
+      }, once = TRUE)
+    }
   })
 
   # Track table edits. Only the working copy changes; the seed feeding the DT
@@ -5919,7 +6048,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   output$combinedclusters_table <- DT::renderDataTable({
     editable_mapping_datatable(
       combinedclusters_table_seed(), c(0, 1, 2),
-      "Double-click a NewName cell to start editing; Enter confirms and opens the next row.")
+      "Double-click a NewName cell to start editing; Enter confirms and opens the next row.",
+      widths = c("27%", "27%", "16%", "30%"))
   }, server = FALSE)
 
   # Name input + submit UI (shown after generate)
@@ -6350,7 +6480,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
     editable_mapping_datatable(
       renameclustersTableData(), 0,
       paste0("Double-click '-' to start editing; Enter confirms and opens the ",
-             "next row. Allowed: letters, numbers, spaces, -, + and _."))
+             "next row. Allowed: letters, numbers, spaces, -, + and _."),
+      widths = c("50%", "50%"))
   }, server = FALSE)
 
   observeEvent(input$cell_annotation_cell_edit, {
@@ -6719,7 +6850,8 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
   ################################ Cluster Colors
 
   # Draft palette being edited in the UI (not yet submitted)
-  cluster_color_draft <- reactiveValues(col = NULL, levels = character(0), colors = character(0))
+  cluster_color_draft <- reactiveValues(col = NULL, levels = character(0), colors = character(0),
+                                        preview_reduction = NULL)
   # Bumped when the whole palette changes at once (Apply / Reset / Import) so
   # the picker list is rebuilt from the draft values.
   cluster_color_picker_version <- reactiveVal(0L)
@@ -6943,13 +7075,38 @@ num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$Cellra
            if (dup > 0) paste0(" · ", dup, " duplicate(s)"))
   })
 
+  # Embedding used by the preview only: the colours are assigned per cluster, so
+  # looking at the same colours on another embedding changes nothing else.
+  output$ClusterColorsPreviewReduction.UI <- renderUI({
+    req(data$obj)
+    reds <- data$reduction_options
+    if (length(reds) < 2) return(NULL)
+    sel <- cluster_color_draft$preview_reduction
+    if (is.null(sel) || !(sel %in% reds)) sel <- data$reduction_default
+    if (is.null(sel) || !(sel %in% reds)) sel <- reds[1]
+    div(style = "max-width: 320px;",
+      selectInput("ClusterColorsPreviewReduction", "Preview on:", choices = reds,
+                  selected = sel, width = "100%"))
+  })
+
+  # Keep the user's preview choice when the selector is rebuilt (a new
+  # resolution, or the data update after Submit).
+  observeEvent(input$ClusterColorsPreviewReduction, {
+    if (!is.null(input$ClusterColorsPreviewReduction)) {
+      cluster_color_draft$preview_reduction <- input$ClusterColorsPreviewReduction
+    }
+  }, ignoreInit = TRUE)
+
   output$clustercolors_preview <- renderPlot({
     req(data$obj)
     col <- cluster_color_draft$col
     if (is.null(col) || !(col %in% colnames(data$obj@meta.data))) return(empty_plot)
     if (length(data$reduction_options) == 0) return(empty_plot_no_reduction)
 
-    red <- data$reduction_default
+    red <- input$ClusterColorsPreviewReduction
+    if (is.null(red) || !(red %in% data$reduction_options)) {
+      red <- data$reduction_default
+    }
     if (is.null(red) || !(red %in% data$reduction_options)) {
       red <- data$reduction_options[1]
     }
