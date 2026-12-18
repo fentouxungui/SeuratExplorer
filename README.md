@@ -967,7 +967,7 @@ SeuratExplorer is built upon excellent work by:
 #>  [10] compiler_4.6.1        systemfonts_1.3.2     png_0.1-9            
 #>  [13] vctrs_0.7.3           reshape2_1.4.5        ggalluvial_0.12.6    
 #>  [16] stringr_1.6.0         shape_1.4.6.1         pkgconfig_2.0.3      
-#>  [19] fastmap_1.2.0         labeling_0.4.3        fontawesome_0.5.3    
+#>  [19] fastmap_1.2.0         fontawesome_0.5.3     labeling_0.4.3       
 #>  [22] shinyjqui_0.4.1       promises_1.5.0        markdown_2.0         
 #>  [25] ragg_1.5.2            xfun_0.60             cachem_1.1.0         
 #>  [28] litedown_0.11         jsonlite_2.0.0        later_1.4.8          

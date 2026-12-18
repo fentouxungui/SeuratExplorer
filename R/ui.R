@@ -415,38 +415,41 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "dimplot_data", title = "Data Selection",
                                           icon_name = "database", color = "#3b82f6",
-                                          subtitle = "Choose the embedding and the grouping used to colour the cells.",
+                                          subtitle = "Choose the embedding, the grouping, and the column used to split the plot.",
                                           withSpinner(uiOutput("DimDimensionReduction.UI"), proxy.height = "10px"),
-                                          withSpinner(uiOutput("DimClusterResolution.UI"), proxy.height = "10px")
+                                          withSpinner(uiOutput("DimClusterResolution.UI"), proxy.height = "10px"),
+                                          withSpinner(uiOutput("DimSplit.UI"), proxy.height = "10px")
                                         ),
-                                        # Display Options Group
+                                        # Plot Options
                                         param_group_collapse(
-                                          id = "dimplot_display", title = "Display Options",
-                                          icon_name = "eye", color = "#10b981",
-                                          subtitle = "Turn the group labels and the legend on or off.",
-                                          checkboxInput("DimShowLabel",label = "Show cluster label", TRUE),
-                                          checkboxInput("DimShowLegend",label = "Show legend", TRUE)
-                                        ),
-                                        # Size Settings Group
-                                        param_group_collapse(
-                                          id = "dimplot_size", title = "Size Settings",
-                                          icon_name = "adjust", color = "#f59e0b",
-                                          subtitle = "Text and point sizes used in the plot.",
-                                          sliderInput("DimLabelSize", label = "Label Size:", min = 0, max = 20, value = 7),
-                                          sliderInput("DimPointSize", label = "Point Size:", min = 0.001, max = 2, value = 0.8)
-                                        ),
-                                        # Advanced Options
-                                        param_group_collapse(
-                                          id = "dimplot_advanced", title = "Advanced Options",
-                                          icon_name = "cogs", color = "#6b7280",
-                                          subtitle = "Split the plot into panels, highlight selected groups, and control the plotting area.",
-                                          withSpinner(uiOutput("DimSplit.UI"), proxy.height = "10px"),
-                                          withSpinner(uiOutput("DimHighlightedClusters.UI"), proxy.height = "10px"),
-                                          uiOutput("DimManyClustersHint.UI"),
-                                          checkboxInput("DimPlotMode",label = "Automatically adjust plotting area", TRUE),
-                                          uiOutput("dimplot_size_ui"),
-                                          p("Colors can be set in Cluster Colors (sidebar).",
-                                            style = "font-size: 11px; color: #5C636A; margin: 6px 0 0 0;")
+                                          id = "dimplot_options", title = "Plot Options",
+                                          icon_name = "sliders-h", color = "#f59e0b",
+                                          subtitle = "Points, labels, highlight, legend, and the plotting area.",
+                                          param_subgroup(
+                                            "Points & labels",
+                                            sliderInput("DimPointSize", label = "Point size:", min = 0.001, max = 2, value = 0.8),
+                                            checkboxInput("DimShowLabel", label = "Show cluster label", TRUE),
+                                            conditionalPanel(
+                                              condition = "input.DimShowLabel == true",
+                                              sliderInput("DimLabelSize", label = "Label size:", min = 0, max = 20, value = 7)
+                                            )
+                                          ),
+                                          param_subgroup(
+                                            "Highlight",
+                                            withSpinner(uiOutput("DimHighlightedClusters.UI"), proxy.height = "10px"),
+                                            uiOutput("DimManyClustersHint.UI")
+                                          ),
+                                          param_subgroup(
+                                            "Legend",
+                                            checkboxInput("DimShowLegend", label = "Show legend", TRUE),
+                                            p("Colors can be set in Cluster Colors (sidebar).",
+                                              style = "font-size: 11px; color: #5C636A; margin: 6px 0 0 0;")
+                                          ),
+                                          param_subgroup(
+                                            "Canvas",
+                                            checkboxInput("DimPlotMode", label = "Automatically adjust plotting area", TRUE),
+                                            uiOutput("dimplot_size_ui")
+                                          )
                                         )
                                     )
                                   )

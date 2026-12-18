@@ -1,5 +1,21 @@
 # SeuratExplorer 0.1.13
 
+## Dimensional Reduction Plot: Plot Options regrouped
+
+* **Data Selection** now also holds **Split by** (moved out of *Advanced
+  Options*), matching the *Facet by* placement of the Cell Percentage Plot.
+* **Display Options**, **Size Settings** and **Advanced Options** are merged
+  into one **Plot Options** card, grouped under collapsible sub-headings that
+  follow the figure: **Points & labels**, **Highlight**, **Legend** and
+  **Canvas** (all expanded by default). **Label size** is only shown while
+  **Show cluster label** is ticked. Input ids are unchanged.
+* The DimPlot render now has an explicit `width` function: in *Automatically
+  adjust plotting area* mode it renders at the ResizeObserver-measured
+  container width (>= 30 px hysteresis, same as the Cell Percentage Plot)
+  instead of the clientData width, so collapsing the settings groups or a
+  scrollbar appearing can no longer trigger the endless plot re-render loop.
+  A transient NULL / zero width falls back to the clientData width, then 800.
+
 ## Cell Percentage Plot: grouped-bar style
 
 * **Plot style** selector in *Plot Options*: keep the existing stacked bars

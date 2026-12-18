@@ -608,6 +608,9 @@ explorer_server <- function(input, output, session, data, verbose=FALSE){
   # output width.
   dimplot_width <- shiny::reactive({
     w <- input$dimplot_measured_width
+    if (is.null(w) || length(w) != 1L || !is.finite(w) || w <= 0) {
+      w <- session$clientData$output_dimplot_width
+    }
     if (is.null(w) || length(w) != 1L || !is.finite(w) || w <= 0) 800 else w
   })
 
@@ -704,6 +707,16 @@ explorer_server <- function(input, output, session, data, verbose=FALSE){
     }
     store_plot(plot_cache, "dimplot", p, plot_w, plot_h)
     return(p)
+  }, width = function(){
+    if (isTRUE(input$DimPlotMode)) {
+      # Render at the ResizeObserver-measured container width (>= 30 px
+      # hysteresis, see dimplot_width()) instead of Shiny's default
+      # clientData width, so a scrollbar appearing / disappearing or a
+      # collapsed settings group cannot retrigger this render endlessly.
+      num_or(dimplot_width(), 800)
+    }else{
+      num_or(session$clientData$output_dimplot_width, 800)
+    }
   }, height = function(){
     if (isTRUE(input$DimPlotMode)) {
       # Keep the auto height stable: the output width can briefly be NULL / 0
