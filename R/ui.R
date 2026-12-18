@@ -186,7 +186,7 @@ param_hints <- function() {
     CellratioFacetChoice = "Split the plot into one panel per level of this column.",
     CellratioSubsetCells = "Keep only cells matching these conditions before computing percentages.",
     CellratioShowSampleSize = "Print the number of cells above each x-axis group.",
-    CellratioShowPercent = "Print percentages inside the stacked segments.",
+    CellratioShowPercent = "Print the percentages: inside the stacked segments (flow style) or above the bars (grouped style). Switching the plot style resets it to the default of that style.",
     CellratioPercentCutoff = "Hide labels for segments smaller than this percentage.",
     CellratioPercentDigits = "Number of decimal places in the printed percentages.",
     CellratioPercentListRare = "List the segments hidden by the cutoff below the plot.",
@@ -216,6 +216,16 @@ param_hints <- function() {
     CellratioPercentSize = "Font size of the percentage labels.",
     CellratioPercentColor = "Color of the percentage labels; Automatic picks a contrasting color.",
     CellratioPlotHWRatio = "Height of the plot relative to its width when the plotting area is sized automatically.",
+    CellratioPlotStyle = "How the percentages are drawn: flow/alluvial stacked bars, or grouped bars (one bar per level of Facet by, showing the selected level of Fill by).",
+    CellratioGroupLevelChoice = "Level of the Fill-by column drawn by the grouped-bar style.",
+    CellratioBarWidth = "Grouped bars only: width of one bar relative to one x-axis slot. A group is scaled down automatically when its bars would overlap.",
+    CellratioBarGap = "Grouped bars only: distance between the bars of the same x category.",
+    CellratioYMax = "Grouped bars only: upper limit of the y axis. Auto fits the data, 100% fixes it at 100%, Custom lets you type a percentage (rounded up to the next tick step, never above 100%).",
+    CellratioYMaxCustom = "Grouped bars only: custom upper limit in percent (5-100). Raised to the next tick step when the data or the percentage labels need more room.",
+    CellratioYStep = "Grouped bars only: distance between two y-axis ticks.",
+    CellratioLegendPos = "Where the legend is drawn: top and bottom lay it out as a horizontal row, right as a vertical column, none hides it like unchecking Show legend. Defaults: right for the flow style, top for the grouped style; switching the plot style resets it.",
+    CellratioAxisTextSize = "Font size of the axis tick labels. Defaults: 13.2 for the flow style, 12.5 for the grouped style; switching the plot style resets it.",
+    CellratioAxisTitleSize = "Font size of the axis titles. Defaults: 16.5 for the flow style, 14.5 for the grouped style; switching the plot style resets it.",
     ClusterMarkersClusterResolution = "Grouping used to define the clusters whose markers are computed.",
     ClusterMarkersFor = "Which clusters to compute markers for: All clusters tests every cluster against the rest, or pick one cluster to test only that cluster against all other cells. Changing Cluster Resolution resets this to All clusters.",
     ConservedClusterResolution = "Grouping whose levels are the clusters tested for conserved markers; changing it rebuilds the cluster list and the design check below.",
@@ -843,7 +853,8 @@ explorer_body_ui <- function(tab_list){
                                     ),
                                     div(class = "row se-tight-row",
                                       box(title = "Cell Percentage Plot",
-                                          uiOutput("cellratioplot_resizable_ui"),
+                                          div(id = "cellratioplot_plot_container",
+                                              uiOutput("cellratioplot_resizable_ui")),
                                           div(style = "display:inline-block; float:right", downloadButton("downloadcellratioplot", label = "Download PDF", class = "btn-default btn-action")),
                                           div(style = "margin-top: 50px;",
                                               hr(),
@@ -881,38 +892,111 @@ explorer_body_ui <- function(tab_list){
                                           param_group_collapse(
                                             id = "cellratio_plot", title = "Plot Options",
                                             icon_name = "sliders-h", color = "#f59e0b",
-                                            subtitle = "Legend, labels, flow appearance, and the plotting area.",
-                                            checkboxInput("CellratioShowLegend", "Show legend", TRUE),
+                                            subtitle = "Plot style, legend, labels, flow/bar appearance, and the plotting area.",
+                                                                                                                                    selectInput("CellratioPlotStyle", "Plot style:",
+                                                        choices = c("Flow / alluvial (stacked bars)" = "flow",
+                                                                    "Grouped bars" = "grouped"),
+                                                        selected = "flow"),
                                             conditionalPanel(
-                                              condition = "input.CellratioShowLegend == true",
-                                              sliderInput("CellratioLegendNcol", "Legend columns:",
-                                                          min = 1, max = 4, value = 1, step = 1)
+                                              condition = "input.CellratioPlotStyle == 'grouped'",
+                                              withSpinner(uiOutput("CellratioGroupLevel.UI"), proxy.height = "10px")
                                             ),
-                                            uiOutput("CellratioManyClustersHint.UI"),
-                                            checkboxInput("CellratioRotateAxis",label = "Rotate x-axis labels", FALSE),
+
+                                            param_subgroup(
+                                              "Bars",
+                                              conditionalPanel(
+                                                condition = "input.CellratioPlotStyle == 'grouped'",
+                                                sliderInput("CellratioBarWidth", "Bar width:",
+                                                            min = 0.10, max = 0.60, value = 0.27, step = 0.01),
+                                                sliderInput("CellratioBarGap", "Gap within group:",
+                                                            min = 0, max = 0.30, value = 0.05, step = 0.01)
+                                              ),
+                                              conditionalPanel(
+                                                condition = "input.CellratioPlotStyle != 'grouped'",
+                                                sliderInput("CellratioColumnWidth", label = "Column width:", min = 0, max = 1, value = 0.7),
+                                                sliderInput("CellratioFlowAlpha", label = "Flow alpha:", min = 0, max = 1, value = 0.3),
+                                                sliderInput("CellratioFlowCurve", label = "Flow curve:", min = 0, max = 1, value = 0.3)
+                                              )
+                                            ),
+
                                             conditionalPanel(
-                                              condition = "input.CellratioFacetChoice == 'None'",
-                                              checkboxInput("CellratioShowSampleSize", label = "Show sample sizes on x-axis", FALSE)
+                                              condition = "input.CellratioPlotStyle == 'grouped'",
+                                              param_subgroup(
+                                                "Y axis",
+                                                selectInput("CellratioYMax", "Y-axis upper limit:",
+                                                            choices = c("Auto" = "auto", "100%" = "100", "Custom..." = "custom"),
+                                                            selected = "auto"),
+                                                conditionalPanel(
+                                                  condition = "input.CellratioYMax == 'custom'",
+                                                  numericInput("CellratioYMaxCustom", "Custom upper limit (%):",
+                                                               value = 75, min = 5, max = 100, step = 5)
+                                                ),
+                                                selectInput("CellratioYStep", "Y-axis tick step:",
+                                                            choices = c("25%" = 0.25, "10%" = 0.1, "20%" = 0.2, "50%" = 0.5),
+                                                            selected = 0.25)
+                                              )
                                             ),
-                                            checkboxInput("CellratioShowPercent", label = "Show percentages", FALSE),
-                                            conditionalPanel(
-                                              condition = "input.CellratioShowPercent == true",
-                                              sliderInput("CellratioPercentCutoff", "Hide labels below (%):",
-                                                          min = 0, max = 20, value = 2.5, step = 0.5),
-                                              sliderInput("CellratioPercentSize", "Label size:",
-                                                          min = 1, max = 12, value = 4, step = 0.5),
-                                              selectInput("CellratioPercentDigits", "Decimal places:",
-                                                          choices = c("0" = 0, "1" = 1, "2" = 2), selected = 1),
-                                              selectInput("CellratioPercentColor", "Label color:",
-                                                          choices = c("Automatic" = "auto", "Black" = "black", "White" = "white"),
-                                                          selected = "auto"),
-                                              checkboxInput("CellratioPercentListRare", "List small segments below plot", FALSE)
+
+                                            param_subgroup(
+                                              "Percent labels",
+                                              checkboxInput("CellratioShowPercent", label = "Show percentages", FALSE),
+                                              conditionalPanel(
+                                                condition = "input.CellratioShowPercent == true",
+                                                sliderInput("CellratioPercentSize", "Label size:",
+                                                            min = 1, max = 12, value = 4, step = 0.5),
+                                                selectInput("CellratioPercentDigits", "Decimal places:",
+                                                            choices = c("0" = 0, "1" = 1, "2" = 2), selected = 1),
+                                                conditionalPanel(
+                                                  condition = "input.CellratioPlotStyle != 'grouped'",
+                                                  sliderInput("CellratioPercentCutoff", "Hide labels below (%):",
+                                                              min = 0, max = 20, value = 2.5, step = 0.5),
+                                                  selectInput("CellratioPercentColor", "Label color:",
+                                                              choices = c("Automatic" = "auto", "Black" = "black", "White" = "white"),
+                                                              selected = "auto"),
+                                                  checkboxInput("CellratioPercentListRare", "List small segments below plot", FALSE)
+                                                )
+                                              )
                                             ),
-                                            sliderInput("CellratioColumnWidth", label = "Column width:", min = 0, max = 1, value = 0.7),
-                                            sliderInput("CellratioFlowAlpha", label = "Flow alpha:", min = 0, max = 1, value = 0.3),
-                                            sliderInput("CellratioFlowCurve", label = "Flow curve:", min = 0, max = 1, value = 0.3),
-                                            checkboxInput("CellratioMode",label = "Automatically adjust plotting area", TRUE),
-                                            uiOutput("cellratioplot_size_ui")
+
+                                            param_subgroup(
+                                              "Axes & text",
+                                              checkboxInput("CellratioRotateAxis", label = "Rotate x-axis labels", FALSE),
+                                              conditionalPanel(
+                                                condition = "input.CellratioPlotStyle != 'grouped'",
+                                                conditionalPanel(
+                                                  condition = "input.CellratioFacetChoice == 'None'",
+                                                  checkboxInput("CellratioShowSampleSize", label = "Show sample sizes on x-axis", FALSE)
+                                                )
+                                              ),
+                                              sliderInput("CellratioAxisTextSize", "Axis text size:",
+                                                          min = 6, max = 20, value = 13.2, step = 0.1),
+                                              sliderInput("CellratioAxisTitleSize", "Axis title size:",
+                                                          min = 8, max = 24, value = 16.5, step = 0.1)
+                                            ),
+
+                                            param_subgroup(
+                                              "Legend",
+                                              checkboxInput("CellratioShowLegend", "Show legend", TRUE),
+                                              conditionalPanel(
+                                                condition = "input.CellratioShowLegend == true",
+                                                selectInput("CellratioLegendPos", "Legend position:",
+                                                            choices = c("Top" = "top", "Right" = "right",
+                                                                        "Bottom" = "bottom", "None" = "none"),
+                                                            selected = "right"),
+                                                conditionalPanel(
+                                                  condition = "input.CellratioPlotStyle != 'grouped' && input.CellratioLegendPos == 'right'",
+                                                  sliderInput("CellratioLegendNcol", "Legend columns:",
+                                                              min = 1, max = 4, value = 1, step = 1)
+                                                )
+                                              ),
+                                              uiOutput("CellratioManyClustersHint.UI")
+                                            ),
+
+                                            param_subgroup(
+                                              "Canvas",
+                                              checkboxInput("CellratioMode", label = "Automatically adjust plotting area", TRUE),
+                                              uiOutput("cellratioplot_size_ui")
+                                            )
                                           )
                                       )
                                     )
@@ -2367,6 +2451,15 @@ explorer_global_css <- function() {
             scrollbar-gutter: stable;
           }
 
+          /* AdminLTE scrolls .wrapper (height: 100%; overflow-y: auto) instead
+             of the document, so the gutter has to be reserved there as well -
+             otherwise the wrapper's own scrollbar appearing / disappearing
+             still shifts the content width (and every auto-sized plot) by
+             ~17px and keeps retriggering the render. */
+          .wrapper {
+            scrollbar-gutter: stable;
+          }
+
           /* Sidebar menu: compact spacing */
           .sidebar-menu .treeview-menu li a {
             white-space: nowrap;
@@ -3768,6 +3861,55 @@ explorer_global_scripts <- function() {
               var tries = 0;
               (function attach() {
                 var el = document.getElementById('dimplot_plot_container');
+                if (el) {
+                  observer.observe(el);
+                  measure();
+                } else if (tries++ < 40) {
+                  setTimeout(attach, 250);
+                }
+              })();
+            } else {
+              $(window).on('resize', measure);
+              measure();
+            }
+          })();
+        ")),
+        # Width of the Cell Percentage Plot container, measured the same way as
+        # the DimPlot width: changes smaller than ~30px (e.g. a scrollbar
+        # appearing, or the layout settling after a sidebar group is collapsed)
+        # are ignored, so the auto height cannot keep feeding back into the
+        # output width and re-render the plot in an endless loop.
+        tags$script(HTML("
+          (function() {
+            var lastWidth = null;
+            var timer = null;
+
+            function sendWidth(width) {
+              clearTimeout(timer);
+              timer = setTimeout(function() {
+                if (window.Shiny) {
+                  Shiny.setInputValue('cellratioplot_measured_width', Math.round(width),
+                                      {priority: 'event'});
+                }
+              }, 200);
+            }
+
+            function measure() {
+              var el = document.getElementById('cellratioplot_plot_container');
+              if (!el) return;
+              var width = el.getBoundingClientRect().width;
+              if (!width) return;
+              if (lastWidth === null || Math.abs(width - lastWidth) >= 30) {
+                lastWidth = width;
+                sendWidth(width);
+              }
+            }
+
+            if (window.ResizeObserver) {
+              var observer = new ResizeObserver(measure);
+              var tries = 0;
+              (function attach() {
+                var el = document.getElementById('cellratioplot_plot_container');
                 if (el) {
                   observer.observe(el);
                   measure();

@@ -2037,6 +2037,40 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
                 selected = "None")
   })
 
+  # Level of the fill column drawn by the grouped-bar style ("Level to show")
+  output$CellratioGroupLevel.UI <- renderUI({
+    req(input$CellratioFillChoice)
+    req(input$CellratioFillChoice %in% colnames(data$obj@meta.data))
+    col <- data$obj@meta.data[[input$CellratioFillChoice]]
+    lv <- levels(col)
+    if (is.null(lv)) lv <- sort(unique(as.character(col)))
+    lv <- lv[!is.na(lv)]
+    if (length(lv) == 0) return(NULL)
+    selectInput("CellratioGroupLevelChoice", "Level to show:",
+                choices = lv, selected = lv[1])
+  })
+
+  # Options whose default depends on the plot style: switching the style resets
+  # them to the default of that style.
+  #   * Show percentages: off for flow (labels inside the segments), on for the
+  #     grouped style (its reference look prints the labels above the bars)
+  #   * Legend position: right for flow, top for the grouped style
+  #   * Axis text / title size: 13.2 / 16.5 pt for flow (rel(1.2)/rel(1.5) of
+  #     the 11pt theme), 12.5 / 14.5 pt for the grouped style
+  observeEvent(input$CellratioPlotStyle, {
+    style <- input$CellratioPlotStyle
+    if (is.null(style) || length(style) != 1L || is.na(style) ||
+        !style %in% c("flow", "grouped")) return()
+    grouped <- identical(style, "grouped")
+    shiny::updateCheckboxInput(session, "CellratioShowPercent", value = grouped)
+    shiny::updateSelectInput(session, "CellratioLegendPos",
+                             selected = if (grouped) "top" else "right")
+    shiny::updateSliderInput(session, "CellratioAxisTextSize",
+                             value = if (grouped) 12.5 else 13.2)
+    shiny::updateSliderInput(session, "CellratioAxisTitleSize",
+                             value = if (grouped) 14.5 else 16.5)
+  }, ignoreInit = TRUE)
+
   # Subset Cells: one or more filter rows on cluster/metadata columns. Within a
   # row the levels are combined with `%in%`, across rows the conditions are
   # combined as an intersection - the same behaviour as "Step 1: Filter Cells"
@@ -2287,6 +2321,20 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
   # Store the current plot dimensions
   cellratioplot_dims <- reactiveValues(width = 800, height = 720)
 
+  # Width measured by a ResizeObserver on the plot container (same idea as
+  # dimplot_width): changes smaller than ~30px - a scrollbar appearing, or the
+  # layout settling after a sidebar group collapses - are ignored in JS, and a
+  # transient NULL / 0 width falls back to 800 instead of producing a zero
+  # height, which would make the browser resize the output and retrigger the
+  # render in an endless loop.
+  cellratioplot_width <- shiny::reactive({
+    w <- input$cellratioplot_measured_width
+    if (is.null(w) || length(w) != 1L || !is.finite(w) || w <= 0) {
+      w <- session$clientData$output_cellratioplot_width
+    }
+    if (is.null(w) || length(w) != 1L || !is.finite(w) || w <= 0) 800 else w
+  })
+
   # Custom message handlers to update plot dimensions from JavaScript
   observeEvent(input$cellratioplot_width, {
     req(input$cellratioplot_width)
@@ -2355,7 +2403,74 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
     if (is.null(pct_text_col)) pct_text_col <- "auto"
     pct_list_rare <- isTRUE(input$CellratioPercentListRare)
     show_sample_n <- isTRUE(input$CellratioShowSampleSize)
-    if (is.null(FacetChoice.Revised())) { # not facet
+    # Plot style: "flow" = existing stacked bars with alluvial flows;
+    # "grouped" = reference-style dodged bars (colour group = Facet by column,
+    # one level of the Fill by column shown, percentages above the bars).
+    cr_style <- input$CellratioPlotStyle
+    if (is.null(cr_style) || length(cr_style) != 1L || is.na(cr_style) ||
+        !cr_style %in% c("flow", "grouped")) cr_style <- "flow"
+
+    # Legend position is shared by both styles ("right" is the flow default,
+    # "top" the grouped default; switching the style resets it).
+    legend_pos <- input$CellratioLegendPos
+    if (is.null(legend_pos) || length(legend_pos) != 1L || is.na(legend_pos) ||
+        !legend_pos %in% c("top", "right", "bottom", "none")) {
+      legend_pos <- if (identical(cr_style, "grouped")) "top" else "right"
+    }
+
+    if (identical(cr_style, "grouped")) {
+      cr_facet_col <- FacetChoice.Revised()
+      # Custom cluster colours saved for the group column, when there are any;
+      # otherwise cellRatioPlot() falls back to the reference palette.
+      cr_group_values <- NULL
+      if (!is.null(cr_facet_col)) {
+        grp_map <- get_cluster_color_map(data, cr_facet_col)
+        if (!is.null(grp_map)) {
+          grp_levels <- levels(data$obj@meta.data[[cr_facet_col]])
+          if (is.null(grp_levels)) {
+            grp_levels <- unique(as.character(data$obj@meta.data[[cr_facet_col]]))
+          }
+          cr_group_values <- complete_cluster_colors(grp_map, grp_levels)
+        }
+      }
+      # Y-axis upper limit: "auto" (NULL), "100" (= 100%) or a custom percentage
+      cr_ymax <- NULL
+      cr_ymax_sel <- input$CellratioYMax
+      if (length(cr_ymax_sel) == 1L && !is.na(cr_ymax_sel)) {
+        if (identical(cr_ymax_sel, "100")) {
+          cr_ymax <- 1
+        } else if (identical(cr_ymax_sel, "custom")) {
+          cr_ymax_val <- suppressWarnings(as.numeric(input$CellratioYMaxCustom))
+          if (length(cr_ymax_val) == 1L && is.finite(cr_ymax_val) &&
+              cr_ymax_val > 0) {
+            cr_ymax <- min(100, cr_ymax_val) / 100
+          }
+        }
+      }
+      p <- cellRatioPlot(object = cds,
+                         idents = cr_fill_order,
+                         sample.name = isolate(input$CellratioXChoice),
+                         sample.order = cr_sample_levels,
+                         celltype.name = isolate(input$CellratioFillChoice),
+                         celltype.order = cr_fill_order,
+                         facet.name = cr_facet_col,
+                         facet.order = cr_facet_levels,
+                         fill.values = NULL,
+                         show_percent = isTRUE(input$CellratioShowPercent),
+                         percent_digits = pct_digits,
+                         percent_size = pct_size,
+                         style = "grouped",
+                         group.level = input$CellratioGroupLevelChoice,
+                         group.values = cr_group_values,
+                         bar.width = input$CellratioBarWidth,
+                         bar.gap = input$CellratioBarGap,
+                         y.max = cr_ymax,
+                         y.step = input$CellratioYStep,
+                         axis.text.size = input$CellratioAxisTextSize,
+                         axis.title.size = input$CellratioAxisTitleSize,
+                         legend.pos = legend_pos,
+                         cells = cr_cells)
+    } else if (is.null(FacetChoice.Revised())) { # not facet
       p <- cellRatioPlot(object = cds,
                          idents = cr_fill_order,
                          sample.name = isolate(input$CellratioXChoice),
@@ -2375,6 +2490,9 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
                          percent_text_color = pct_text_col,
                          list_rare = pct_list_rare,
                          show_sample_size = show_sample_n,
+                         axis.text.size = input$CellratioAxisTextSize,
+                         axis.title.size = input$CellratioAxisTitleSize,
+                         legend.pos = legend_pos,
                          cells = cr_cells)
     }else{
       p <- cellRatioPlot(object = cds,
@@ -2396,6 +2514,9 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
                          percent_text_color = pct_text_col,
                          list_rare = pct_list_rare,
                          show_sample_size = FALSE,
+                         axis.text.size = input$CellratioAxisTextSize,
+                         axis.title.size = input$CellratioAxisTitleSize,
+                         legend.pos = legend_pos,
                          cells = cr_cells)
     }
     if (input$CellratioRotateAxis) {
@@ -2405,24 +2526,27 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
     }
 
     show_legend <- if (is.null(input$CellratioShowLegend)) TRUE else isTRUE(input$CellratioShowLegend)
-    if (show_legend) {
+    if (!show_legend || identical(legend_pos, "none")) {
+      p <- p & ggplot2::theme(legend.position = "none")
+    } else if (!identical(cr_style, "grouped") && identical(legend_pos, "right")) {
+      # Legend placement and direction already come from cellRatioPlot(). The
+      # flow style lays its vertical (right-hand) legend out in columns; the
+      # horizontal top/bottom legends keep the default guide, because
+      # guide_legend(ncol = 1) would stack the keys into a single column.
       legend_ncol <- suppressWarnings(as.integer(input$CellratioLegendNcol))
       if (length(legend_ncol) != 1L || is.na(legend_ncol) || legend_ncol < 1L) {
         legend_ncol <- 1L
       }
-      p <- p & ggplot2::theme(legend.position = "right")
       p <- p & ggplot2::guides(
         fill = ggplot2::guide_legend(
           ncol = legend_ncol,
           override.aes = list(alpha = 1)
         )
       )
-    } else {
-      p <- p & ggplot2::theme(legend.position = "none")
     }
 
     if (input$CellratioMode) {
-      plot_w <- num_or(session$clientData$output_cellratioplot_width, 800)
+      plot_w <- num_or(cellratioplot_width(), 800)
       plot_h <- plot_w * num_or(input$CellratioPlotHWRatio, 0.9)
     }else{
       plot_w <- cellratioplot_dims$width
@@ -2430,9 +2554,23 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
     }
     store_plot(plot_cache, "cellratioplot", p, plot_w, plot_h)
     return(p)
+  }, width = function(){
+    if (isTRUE(input$CellratioMode)) {
+      # Render at the ResizeObserver-measured container width (>= 30 px
+      # hysteresis, see cellratioplot_width()) instead of Shiny's default
+      # clientData width: a scrollbar appearing / disappearing shifts the
+      # width by ~17 px and would otherwise retrigger this render endlessly.
+      num_or(cellratioplot_width(), 800)
+    }else{
+      num_or(session$clientData$output_cellratioplot_width, 800)
+    }
   }, height = function(){
-    if (input$CellratioMode) {
-num_or(session$clientData$output_cellratioplot_width, 800) * num_or(input$CellratioPlotHWRatio, 1)
+    if (isTRUE(input$CellratioMode)) {
+      # Keep the auto height stable: the output width can briefly be NULL / 0
+      # while the dashboard lays out, and a zero height makes the browser
+      # resize the output again, which would retrigger this render.
+      num_or(cellratioplot_width(), 800) *
+        num_or(input$CellratioPlotHWRatio, 0.9)
     }else{
       if (is.null(cellratioplot_dims$height)) 720 else cellratioplot_dims$height
     }
