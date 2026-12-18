@@ -26,7 +26,17 @@ cellRatioPlot(
   list_rare = FALSE,
   show_sample_size = FALSE,
   cells = NULL,
-  cell.filters = NULL
+  cell.filters = NULL,
+  style = c("flow", "grouped"),
+  group.level = NULL,
+  group.values = NULL,
+  bar.width = NULL,
+  bar.gap = NULL,
+  y.max = NULL,
+  y.step = 0.25,
+  axis.text.size = NULL,
+  axis.title.size = NULL,
+  legend.pos = NULL
 )
 }
 \arguments{
@@ -57,7 +67,9 @@ cellRatioPlot(
 \item{fill.values}{optional named vector of fill colours; takes precedence
 over \code{color.choice}}
 
-\item{show_percent}{draw percentage labels inside the bars}
+\item{show_percent}{draw percentage labels: inside the stacked segments for
+the flow style, above the bars for the grouped style (there it defaults to
+\code{TRUE} when the argument is not supplied)}
 
 \item{percent_cutoff}{segments smaller than this percentage (0-100) are not
 labelled}
@@ -85,6 +97,48 @@ keeps every cell}
 combined with \code{\%in\%} within one filter and the filters are
 combined as an intersection. Applied before \code{cells}; \code{NULL}
 disables it, so existing calls are unaffected}
+
+\item{style}{plotting style. \code{"flow"} (default) draws the stacked
+percentage bars with alluvial flows; \code{"grouped"} draws dodged bars
+(narrow bars in tight groups with the percentages printed above them) where
+\code{facet.name} is used as the colour group instead of as a panel facet}
+
+\item{group.level}{for \code{style = "grouped"}: the level of the
+\code{celltype.name} (Fill by) column whose percentage is drawn; default
+the first level present in the data}
+
+\item{group.values}{optional named vector of colours for the levels of
+\code{facet.name} when \code{style = "grouped"}; defaults to the reference
+palette (light red / light blue first)}
+
+\item{bar.width}{for \code{style = "grouped"}: width of one bar as a fraction
+of an x-axis slot (default 0.2727, the reference figure). A group of bars
+is scaled down automatically when it would take more than 0.92 slot}
+
+\item{bar.gap}{for \code{style = "grouped"}: distance between the bars of one
+group, in the same units as \code{bar.width} (default 0.0531)}
+
+\item{y.max}{for \code{style = "grouped"}: upper limit of the y axis as a
+fraction (0-1), e.g. 0.6 for 60\%; \code{NULL} (default) picks the limit
+from the data. Never above 1, and raised to the next multiple of
+\code{y.step} when the data needs more room}
+
+\item{y.step}{for \code{style = "grouped"}: distance between two y-axis
+ticks, as a fraction (default 0.25, i.e. 25\%)}
+
+\item{axis.text.size}{font size of the axis tick labels, used by both styles.
+\code{NULL} (default) resolves per style: 13.2 for the flow style (the
+\code{rel(1.2)} size of its 11pt theme) and 12.5 for the grouped style}
+
+\item{axis.title.size}{font size of the axis titles, used by both styles.
+\code{NULL} (default) resolves per style: 16.5 for the flow style
+(\code{rel(1.5)} of 11pt) and 14.5 for the grouped style}
+
+\item{legend.pos}{legend position, one of \code{"top"}, \code{"right"},
+\code{"bottom"} or \code{"none"}, used by both styles (top and bottom are
+laid out horizontally, right vertically). \code{NULL} (default) resolves
+per style: \code{"right"} for the flow style, \code{"top"} for the grouped
+style}
 }
 \value{
 a ggplot2 object

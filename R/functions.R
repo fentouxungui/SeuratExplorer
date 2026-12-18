@@ -497,6 +497,300 @@ subset_cells_by_filters <- function(metadata, filters = NULL) {
 
 globalVariables(c("num"))
 
+# Legend placement shared by both plot styles of cellRatioPlot(): `legend.pos`
+# says where the legend sits and, consequently, how it is laid out - top and
+# bottom are horizontal rows, right is a vertical column.
+cellRatioLegendTheme <- function(legend.pos) {
+  horizontal <- legend.pos %in% c("top", "bottom")
+  th <- ggplot2::theme(
+    legend.position = legend.pos,
+    legend.direction = if (horizontal) "horizontal" else "vertical",
+    legend.title.position = if (horizontal) "left" else "top"
+  )
+  if (horizontal) {
+    # Default key spacing is 0, which packs the keys of a horizontal legend
+    # edge to edge; give them the same breathing room as the grouped style.
+    th <- th + ggplot2::theme(
+      legend.key.spacing.x = grid::unit(1.8, "mm"),
+      legend.spacing.x = grid::unit(3, "mm")
+    )
+  }
+  th
+}
+
+# ---------------------------------------------------------------------------
+# Grouped-bar style for cellRatioPlot()
+#
+# Mirrors the reference R script
+# `plot_cell_percentage_R_reference_style_gcgplus_only_narrowbars_tightpair.R`:
+#   * x axis  = the "X axis (sample)" column (one group of bars per category)
+#   * colour  = the "Facet by" column (dodged bars, legend centred on top);
+#               a single bar per category when no facet column is selected
+#   * height  = the percentage of ONE level of the "Fill by" column
+#               (`group.level`), i.e. exactly the number shown for that level in
+#               the CellPercentage table
+#   * narrow bars in tight pairs, percentage labels above the bars, light
+#     horizontal grid lines, no flows and no stacking
+# ---------------------------------------------------------------------------
+cellRatioGroupedPlot <- function(ratio.info,
+                                 sample.name,
+                                 celltype.name,
+                                 facet.name = NULL,
+                                 group.level = NULL,
+                                 group.values = NULL,
+                                 percent_digits = 1,
+                                 percent_size = 4,
+                                 show_percent = TRUE,
+                                 bar.width = NULL,
+                                 bar.gap = NULL,
+                                 y.max = NULL,
+                                 y.step = 0.25,
+                                 axis.text.size = 12.5,
+                                 axis.title.size = 14.5,
+                                 legend.pos = "top") {
+  # Reference styling constants
+  col_first <- "#EE9A98"   # WT in the reference figure
+  col_second <- "#7FB3F0"  # Peg3_Het in the reference figure
+  text_dark <- "#4B5563"
+  text_mid <- "#6B7280"
+  grid_col <- "#E5E7EB"
+  axis_line <- "#9CA3AF"
+
+  # ---- level of the fill column that is drawn ------------------------------
+  fill_levels <- levels(ratio.info[[celltype.name]])
+  if (is.null(fill_levels)) {
+    fill_levels <- unique(as.character(ratio.info[[celltype.name]]))
+  }
+  fill_levels <- fill_levels[!is.na(fill_levels)]
+  present <- as.character(unique(ratio.info[[celltype.name]]))
+  present <- present[!is.na(present)]
+  if (length(present) == 0) stop("No cells left to plot")
+  if (!is.null(group.level) && length(group.level) == 1L &&
+      !is.na(group.level) && as.character(group.level) %in% present) {
+    fill_level <- as.character(group.level)
+  } else {
+    hit <- fill_levels[fill_levels %in% present]
+    fill_level <- if (length(hit) > 0) as.character(hit[1]) else present[1]
+  }
+
+  # ---- x categories (all levels, empty ones keep their slot) ---------------
+  x_levels <- levels(ratio.info[[sample.name]])
+  if (is.null(x_levels)) {
+    x_levels <- unique(as.character(ratio.info[[sample.name]]))
+  }
+  x_levels <- x_levels[!is.na(x_levels)]
+
+  sub <- ratio.info[as.character(ratio.info[[celltype.name]]) == fill_level, ,
+                    drop = FALSE]
+
+  sep_key <- "\u001f"
+  if (is.null(facet.name)) {
+    g_levels <- "all"
+    pd <- data.frame(x = x_levels, g = "all", pct = 0,
+                     stringsAsFactors = FALSE)
+    hit <- match(as.character(sub[[sample.name]]), x_levels)
+  } else {
+    g_levels <- levels(ratio.info[[facet.name]])
+    if (is.null(g_levels)) {
+      g_levels <- unique(as.character(ratio.info[[facet.name]]))
+    }
+    g_levels <- g_levels[!is.na(g_levels)]
+    grid_df <- expand.grid(x = x_levels, g = g_levels,
+                           stringsAsFactors = FALSE)
+    pd <- data.frame(x = grid_df$x, g = grid_df$g, pct = 0,
+                     stringsAsFactors = FALSE)
+    key_grid <- paste(pd$x, pd$g, sep = sep_key)
+    key_sub <- paste(as.character(sub[[sample.name]]),
+                     as.character(sub[[facet.name]]), sep = sep_key)
+    hit <- match(key_sub, key_grid)
+  }
+  ok <- !is.na(hit)
+  if (any(ok)) {
+    pd$pct[hit[ok]] <- as.numeric(sub$rel_num[ok])
+  }
+  pd$x <- factor(pd$x, levels = x_levels)
+  pd$g <- factor(pd$g, levels = g_levels)
+
+  # ---- geometry: bar width and gap between the bars of one group -----------
+  # Defaults reproduce the reference figure: one bar takes 0.2727 of an x-axis
+  # slot and the bars of a group are 0.0531 slot apart. Whatever the user
+  # picks, a group never takes more than 0.92 slot: it is scaled down instead.
+  ng <- length(g_levels)
+  bw <- suppressWarnings(as.numeric(bar.width))
+  if (length(bw) != 1L || is.na(bw) || !is.finite(bw)) bw <- 0.2727
+  bw <- min(max(bw, 0.05), 0.90)
+  gap <- suppressWarnings(as.numeric(bar.gap))
+  if (length(gap) != 1L || is.na(gap) || !is.finite(gap)) gap <- 0.0531
+  gap <- min(max(gap, 0), 0.50)
+  span <- ng * bw + (ng - 1) * gap
+  k <- if (span > 0.92) 0.92 / span else 1
+  bar_w <- bw * k
+  bar_sep <- (bw + gap) * k   # centre-to-centre distance inside one group
+  # Numeric x positions: the slot centres are 1..nx and the bars of a group are
+  # centred on their slot. Working on a continuous x (like the reference script
+  # does) keeps the geometry exact and avoids position_dodge() altogether.
+  g_idx <- if (is.null(facet.name)) rep(1L, nrow(pd)) else as.integer(pd$g)
+  pd$x_num <- as.integer(pd$x) + (g_idx - (ng + 1) / 2) * bar_sep
+
+  # ---- y axis ---------------------------------------------------------------
+  # Auto: adaptive, rounded up to a multiple of `y.step` (25% by default) with
+  # 8% headroom for the labels and never above 100%. `y.max` (a fraction, 0-1)
+  # overrides the limit; it is raised to the next multiple of `y.step` when the
+  # data needs more room, and capped at 100%, so no tick above 100% is ever
+  # drawn. When the tallest bar ends close to y_upper (capped axis or a tight
+  # custom limit) the panel itself extends 8% higher so the label of the
+  # tallest bar still fits above the bar.
+  y_max <- suppressWarnings(max(pd$pct, na.rm = TRUE))
+  if (!is.finite(y_max) || y_max < 0) y_max <- 0
+  y_step <- suppressWarnings(as.numeric(y.step))
+  if (length(y_step) != 1L || is.na(y_step) || !is.finite(y_step) ||
+      y_step <= 0 || y_step > 1) y_step <- 0.25
+  y_upper <- min(1, max(y_step, ceiling(y_max * 1.08 / y_step - 1e-9) * y_step))
+  y_user <- suppressWarnings(as.numeric(y.max))
+  if (length(y_user) == 1L && is.finite(y_user) && y_user > 0) {
+    y_user <- min(y_user, 1)
+    y_upper <- min(1, max(y_step,
+                          ceiling(max(y_user, y_max) / y_step - 1e-9) * y_step))
+  }
+  need_headroom <- isTRUE(show_percent) && (y_upper < y_max * 1.08 - 1e-9)
+  y_panel_top <- y_upper + (if (need_headroom) 0.08 * y_upper else 0)
+  label_nudge <- 0.02 * y_upper
+  y_breaks <- seq(0, y_upper, by = y_step)
+  if (y_upper - max(y_breaks) > 1e-9) y_breaks <- c(y_breaks, y_upper)
+
+  pd_digits <- suppressWarnings(as.integer(percent_digits))
+  if (length(pd_digits) != 1L || is.na(pd_digits) || pd_digits < 0) pd_digits <- 1L
+  psize <- suppressWarnings(as.numeric(percent_size))
+  if (length(psize) != 1L || is.na(psize) || psize <= 0) psize <- 4
+  pd$label_text <- sprintf(paste0("%.", pd_digits, "f%%"), pd$pct * 100)
+
+  # Y-axis title: the drawn level goes into the title, as in the reference
+  # figure ("Gcg+ cell percentage (%)"). A purely numeric level name ("0", "1")
+  # would read like a cell count ("1 cell percentage (%)"), so numeric levels
+  # are wrapped as "Level 1: cell percentage (%)".
+  y_title <- if (grepl("^[-+]?[0-9]+([.][0-9]+)?$", fill_level)) {
+    paste0("Level ", fill_level, ": cell percentage (%)")
+  } else {
+    paste0(fill_level, " cell percentage (%)")
+  }
+
+  # ---- axis text sizes and legend position ---------------------------------
+  ax_text <- suppressWarnings(as.numeric(axis.text.size))
+  if (length(ax_text) != 1L || is.na(ax_text) || !is.finite(ax_text) ||
+      ax_text <= 0) ax_text <- 12.5
+  ax_text <- min(max(ax_text, 4), 40)
+  ax_title <- suppressWarnings(as.numeric(axis.title.size))
+  if (length(ax_title) != 1L || is.na(ax_title) || !is.finite(ax_title) ||
+      ax_title <= 0) ax_title <- 14.5
+  ax_title <- min(max(ax_title, 4), 40)
+  legend_pos <- as.character(legend.pos)[1]
+  if (is.na(legend_pos) || !legend_pos %in% c("top", "right", "bottom", "none")) {
+    legend_pos <- "top"
+  }
+  # Top and bottom legends are horizontal rows; right is a vertical column.
+  legend_row <- legend_pos %in% c("top", "bottom")
+
+  # ---- bars, colours of the colour groups ----------------------------------
+  if (is.null(facet.name)) {
+    p <- ggplot2::ggplot(pd, ggplot2::aes(x = .data[["x_num"]], y = .data[["pct"]])) +
+      ggplot2::geom_col(width = bar_w, fill = col_first, colour = NA)
+  } else {
+    # Reference colours first, then a few readable extras, then distinct colours
+    reference_ext <- c(col_first, col_second, "#8FD19E", "#F2C14E",
+                       "#B39DDB", "#F4A261", "#7EC8C8", "#C084FC")
+    fallback <- if (ng <= length(reference_ext)) {
+      reference_ext[seq_len(ng)]
+    } else {
+      c(reference_ext,
+        getColors(color.platte = color_list, choice = "auto",
+                  n = ng - length(reference_ext)))
+    }
+    names(fallback) <- g_levels
+    cols <- group.values
+    if (is.null(cols) || length(cols) == 0) {
+      cols <- fallback
+    } else {
+      if (is.null(names(cols)) && length(cols) == ng) names(cols) <- g_levels
+      cols <- cols[!is.na(cols)]
+      missing_lv <- setdiff(g_levels, names(cols))
+      if (length(missing_lv) > 0) cols <- c(cols, fallback[missing_lv])
+      cols <- cols[g_levels]
+      names(cols) <- g_levels
+    }
+    p <- ggplot2::ggplot(pd, ggplot2::aes(x = .data[["x_num"]], y = .data[["pct"]],
+                                          fill = .data[["g"]])) +
+      ggplot2::geom_col(width = bar_w, colour = NA) +
+      ggplot2::scale_fill_manual(values = cols, name = facet.name)
+  }
+
+  p <- p +
+    ggplot2::scale_x_continuous(
+      breaks = seq_along(x_levels),
+      labels = x_levels,
+      limits = c(0.45, length(x_levels) + 0.55),
+      expand = c(0, 0)
+    ) +
+    ggplot2::scale_y_continuous(
+      limits = c(0, y_panel_top), expand = c(0, 0),
+      breaks = y_breaks,
+      labels = scales::percent_format(accuracy = 1)
+    ) +
+    ggplot2::labs(x = NULL, y = y_title) +
+    ggplot2::theme_minimal(base_size = 12.5) +
+    ggplot2::theme(
+      panel.grid.major.y = ggplot2::element_line(colour = grid_col, linewidth = 0.35),
+      panel.grid.minor = ggplot2::element_blank(),
+      panel.grid.major.x = ggplot2::element_blank(),
+      panel.background = ggplot2::element_rect(fill = "white", colour = NA),
+      plot.background = ggplot2::element_rect(fill = "white", colour = NA),
+      axis.line.x = ggplot2::element_line(colour = axis_line, linewidth = 0.45),
+      axis.line.y = ggplot2::element_blank(),
+      axis.ticks = ggplot2::element_blank(),
+      axis.title.y = ggplot2::element_text(size = ax_title, colour = text_dark,
+                                           margin = ggplot2::margin(r = 10)),
+      axis.text.y = ggplot2::element_text(size = ax_text, colour = text_mid),
+      axis.text.x = ggplot2::element_text(size = ax_text, colour = text_mid,
+                                          angle = 0, hjust = 0.5, vjust = 1,
+                                          margin = ggplot2::margin(t = 8)),
+      legend.position = legend_pos,
+      legend.justification = "center",
+      legend.direction = if (legend_row) "horizontal" else "vertical",
+      legend.title.position = if (legend_row) "left" else "top",
+      # Title margin: to the right of the title when it sits left of a
+      # horizontal legend (top/bottom); below it when it sits above a vertical
+      # legend (right), otherwise the title touches the first key row.
+      legend.title = ggplot2::element_text(
+        size = 12.5, colour = text_dark,
+        margin = if (legend_row) ggplot2::margin(r = 8) else ggplot2::margin(b = 12)
+      ),
+      legend.text = ggplot2::element_text(size = 12, colour = text_dark),
+      legend.key.width = grid::unit(4.8, "mm"),
+      legend.key.height = grid::unit(4.8, "mm"),
+      legend.key.spacing.x = grid::unit(1.8, "mm"),
+      legend.key.spacing.y = grid::unit(1.8, "mm"),
+      legend.spacing.x = grid::unit(3, "mm"),
+      legend.spacing.y = grid::unit(3, "mm"),
+      legend.margin = ggplot2::margin(0, 0, 0, 0),
+      legend.box.margin = ggplot2::margin(0, 0, 0, 0),
+      legend.box.spacing = grid::unit(7, "mm"),
+      plot.margin = ggplot2::margin(12, 16, 8, 10)
+    )
+
+  # Percentage labels above the bars; dropped entirely when show_percent is off.
+  if (isTRUE(show_percent)) {
+    p <- p + ggplot2::geom_text(
+      ggplot2::aes(x = .data[["x_num"]],
+                   y = .data[["pct"]] + label_nudge,
+                   label = .data[["label_text"]]),
+      # `size` uses the same units as the flow style (ggplot2 text size, mm),
+      # so the existing "Label size" slider behaves identically in both styles.
+      vjust = 0, size = psize, colour = text_dark,
+      show.legend = FALSE
+    )
+  }
+  p
+}
+
 #' @title plot cell percentage barplot
 #' @description
 #' support facet, codes refer to: https://github.com/junjunlab/scRNAtoolVis/blob/master/R/cellRatioPlot.R, with modification
@@ -515,7 +809,9 @@ globalVariables(c("num"))
 #' @param color.choice color choice for fill
 #' @param fill.values optional named vector of fill colours; takes precedence
 #'   over \code{color.choice}
-#' @param show_percent draw percentage labels inside the bars
+#' @param show_percent draw percentage labels: inside the stacked segments for
+#'   the flow style, above the bars for the grouped style (there it defaults to
+#'   \code{TRUE} when the argument is not supplied)
 #' @param percent_cutoff segments smaller than this percentage (0-100) are not
 #'   labelled
 #' @param percent_size text size of the percentage labels
@@ -535,6 +831,38 @@ globalVariables(c("num"))
 #'   combined with \code{\%in\%} within one filter and the filters are
 #'   combined as an intersection. Applied before \code{cells}; \code{NULL}
 #'   disables it, so existing calls are unaffected
+#' @param style plotting style. \code{"flow"} (default) draws the stacked
+#'   percentage bars with alluvial flows; \code{"grouped"} draws dodged bars
+#'   (narrow bars in tight groups with the percentages printed above them) where
+#'   \code{facet.name} is used as the colour group instead of as a panel facet
+#' @param group.level for \code{style = "grouped"}: the level of the
+#'   \code{celltype.name} (Fill by) column whose percentage is drawn; default
+#'   the first level present in the data
+#' @param group.values optional named vector of colours for the levels of
+#'   \code{facet.name} when \code{style = "grouped"}; defaults to the reference
+#'   palette (light red / light blue first)
+#' @param bar.width for \code{style = "grouped"}: width of one bar as a fraction
+#'   of an x-axis slot (default 0.2727, the reference figure). A group of bars
+#'   is scaled down automatically when it would take more than 0.92 slot
+#' @param bar.gap for \code{style = "grouped"}: distance between the bars of one
+#'   group, in the same units as \code{bar.width} (default 0.0531)
+#' @param y.max for \code{style = "grouped"}: upper limit of the y axis as a
+#'   fraction (0-1), e.g. 0.6 for 60%; \code{NULL} (default) picks the limit
+#'   from the data. Never above 1, and raised to the next multiple of
+#'   \code{y.step} when the data needs more room
+#' @param y.step for \code{style = "grouped"}: distance between two y-axis
+#'   ticks, as a fraction (default 0.25, i.e. 25%)
+#' @param axis.text.size font size of the axis tick labels, used by both styles.
+#'   \code{NULL} (default) resolves per style: 13.2 for the flow style (the
+#'   \code{rel(1.2)} size of its 11pt theme) and 12.5 for the grouped style
+#' @param axis.title.size font size of the axis titles, used by both styles.
+#'   \code{NULL} (default) resolves per style: 16.5 for the flow style
+#'   (\code{rel(1.5)} of 11pt) and 14.5 for the grouped style
+#' @param legend.pos legend position, one of \code{"top"}, \code{"right"},
+#'   \code{"bottom"} or \code{"none"}, used by both styles (top and bottom are
+#'   laid out horizontally, right vertically). \code{NULL} (default) resolves
+#'   per style: \code{"right"} for the flow style, \code{"top"} for the grouped
+#'   style
 #' @import dplyr
 #' @importFrom dplyr %>%
 #' @importFrom rlang .data
@@ -564,7 +892,17 @@ cellRatioPlot <- function(object = NULL,
                           list_rare = FALSE,
                           show_sample_size = FALSE,
                           cells = NULL,
-                          cell.filters = NULL) {
+                          cell.filters = NULL,
+                          style = c("flow", "grouped"),
+                          group.level = NULL,
+                          group.values = NULL,
+                          bar.width = NULL,
+                          bar.gap = NULL,
+                          y.max = NULL,
+                          y.step = 0.25,
+                          axis.text.size = NULL,
+                          axis.title.size = NULL,
+                          legend.pos = NULL) {
   requireNamespace("dplyr")
   # Input validation
   if (is.null(object)) stop("object cannot be NULL")
@@ -632,6 +970,48 @@ cellRatioPlot <- function(object = NULL,
       dplyr::mutate(rel_num = num / sum(num))
   }
 
+  # Shared presentation options of both styles: axis text size, axis title size
+  # and legend position. Their defaults differ per style (the flow style keeps
+  # the rel(1.2) / rel(1.5) sizes of its 11pt theme, i.e. 13.2 / 16.5 pt, and a
+  # right-hand legend; the grouped style uses the reference figure values), so
+  # NULL is resolved here according to the chosen style.
+  style <- match.arg(style)
+  resolve_size <- function(x, default) {
+    x <- suppressWarnings(as.numeric(x))
+    if (length(x) != 1L || is.na(x) || !is.finite(x) || x <= 0) return(default)
+    min(max(x, 4), 40)
+  }
+  ax_text <- resolve_size(axis.text.size, if (style == "grouped") 12.5 else 13.2)
+  ax_title <- resolve_size(axis.title.size, if (style == "grouped") 14.5 else 16.5)
+  legend_pos <- as.character(legend.pos)[1]
+  if (is.na(legend_pos) || !legend_pos %in% c("top", "right", "bottom", "none")) {
+    legend_pos <- if (style == "grouped") "top" else "right"
+  }
+
+  # Grouped-bar style: the facet column becomes the colour group and one level
+  # of the fill column is drawn (the same percentage as in the exported table).
+  if (identical(style, "grouped")) {
+    # The grouped look prints the percentages above the bars, so the label
+    # switch defaults to TRUE there; an explicit show_percent always wins.
+    if (missing(show_percent)) show_percent <- TRUE
+    return(cellRatioGroupedPlot(ratio.info = ratio.info,
+                                sample.name = sample.name,
+                                celltype.name = celltype.name,
+                                facet.name = facet.name,
+                                group.level = group.level,
+                                group.values = group.values,
+                                percent_digits = percent_digits,
+                                percent_size = percent_size,
+                                show_percent = show_percent,
+                                bar.width = bar.width,
+                                bar.gap = bar.gap,
+                                y.max = y.max,
+                                y.step = y.step,
+                                axis.text.size = ax_text,
+                                axis.title.size = ax_title,
+                                legend.pos = legend_pos))
+  }
+
   # color
   # fill.col <- getColors(color.platte = color_list, choice = color.choice, n = length(unique(meta[, celltype.name])))
   # `fill.values` (named by cell type) takes precedence over the palette choice.
@@ -647,20 +1027,35 @@ cellRatioPlot <- function(object = NULL,
 
   # plot
   p <- ggplot2::ggplot(ratio.info, ggplot2::aes(x = .data[[sample.name]], y = .data[["rel_num"]])) +
-    ggplot2::geom_col( ggplot2::aes(fill = .data[[celltype.name]]), width = col.width ) +
-    ggalluvial::geom_flow( ggplot2::aes(stratum = .data[[celltype.name]], alluvium = .data[[celltype.name]], fill = .data[[celltype.name]]),
+    ggplot2::geom_col( ggplot2::aes(fill = .data[[celltype.name]]), width = col.width )
+  # geom_flow() needs at least two x positions in every panel; otherwise
+  # ggalluvial fails ("arguments imply differing number of rows: 0, 1") and
+  # only a warning is shown while the flows are silently dropped, so skip the
+  # flow layer in that case (the stacked columns are still drawn).
+  flow_axes <- if (is.null(facet.name)) {
+    list(as.character(ratio.info[[sample.name]]))
+  } else {
+    split(as.character(ratio.info[[sample.name]]),
+          as.character(ratio.info[[facet.name]]))
+  }
+  can_flow <- all(vapply(flow_axes, function(v) length(unique(v)) >= 2L, logical(1)))
+  if (isTRUE(can_flow)) {
+    p <- p + ggalluvial::geom_flow( ggplot2::aes(stratum = .data[[celltype.name]], alluvium = .data[[celltype.name]], fill = .data[[celltype.name]]),
       width = col.width,
       alpha = flow.alpha,
-      knot.pos = flow.curve) +
+      knot.pos = flow.curve)
+  }
+  p <- p +
     ggplot2::theme_bw() +
     ggplot2::coord_cartesian(expand = 0) +
     ggplot2::scale_y_continuous(labels = scales::label_percent()) +
     ggplot2::scale_fill_manual(values = fill.col,name = "Cell Type") +
     ggplot2::theme(panel.grid = ggplot2::element_blank(),
-                   axis.text = ggplot2::element_text(size = ggplot2::rel(1.2), color = "black"),
-                   axis.title = ggplot2::element_text(size = ggplot2::rel(1.5), color = "black"),
+                   axis.text = ggplot2::element_text(size = ax_text, color = "black"),
+                   axis.title = ggplot2::element_text(size = ax_title, color = "black"),
                    legend.text = ggplot2::element_text(size = ggplot2::rel(1.2), color = "black"),
                    legend.title = ggplot2::element_text(size = ggplot2::rel(1.5), color = "black")) +
+    cellRatioLegendTheme(legend_pos) +
     ggplot2::xlab("") +
     ggplot2::ylab("Cell percent ratio")
   if (!is.null(facet.name)) {
@@ -2660,6 +3055,33 @@ param_group_collapse <- function(id, title, icon_name, color = "#3b82f6", subtit
     )
   )
   do.call(tags$details, details_args)
+}
+
+# Collapsible sub-group used inside a param_group_collapse() card (e.g. "Bars",
+# "Legend", "Canvas"): a <details open> whose <summary> is a small uppercase
+# sub-heading with a chevron, so every group of controls can be folded away
+# while it is expanded by default.
+param_subgroup <- function(title, ...) {
+  tags$details(
+    open = "open",
+    class = "param-subgroup",
+    style = "margin: 12px 0 0 0;",
+    tags$summary(
+      style = paste0("list-style: none; cursor: pointer; display: flex; ",
+                     "align-items: center; justify-content: space-between; ",
+                     "min-height: 0; padding: 8px 0 4px 0; ",
+                     "border-top: 1px solid #e5e7eb; ",
+                     "font-size: 11px; font-weight: 600; letter-spacing: 0.04em; ",
+                     "text-transform: uppercase; color: #6b7280;"),
+      tags$span(title),
+      tags$span(
+        class = "param-group-chevron",
+        icon("chevron-down"),
+        style = "transition: transform 0.18s ease; display: inline-block; font-size: 10px;"
+      )
+    ),
+    tags$div(style = "margin-top: 4px;", ...)
+  )
 }
 
 create_resizable_plot_ui <- function(plot_id, initial_width = 800, initial_height = 720) {

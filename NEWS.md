@@ -1,5 +1,58 @@
 # SeuratExplorer 0.1.13
 
+## Cell Percentage Plot: grouped-bar style
+
+* **Plot style** selector in *Plot Options*: keep the existing stacked bars
+  with alluvial flows, or switch to grouped bars (narrow bars in tight groups,
+  percentages printed above the bars, no flows). In the grouped style the
+  *Facet by* column becomes the colour group (legend centred on top, one bar
+  per level) and a new *Level to show* selector picks the level of the
+  *Fill by* column that is drawn, using the same percentages as the
+  CellPercentage table. Colours come from the saved cluster colours of the
+  *Facet by* column when there are any, otherwise the reference light-red /
+  light-blue palette.
+* The grouped style names the drawn level in the y-axis title
+  (`Gcg+ cell percentage (%)`); purely numeric level names are written as
+  `Level 1: cell percentage (%)` so they cannot be read as a cell count.
+* The grouped style has its own Plot Options: **Bar width** and **Gap within
+  group** (a group is scaled down instead of overlapping), **Y-axis upper
+  limit** (Auto / 100% / Custom) and **Y-axis tick step** (10/20/25/50%).
+* **Legend position** (top / right / bottom / none), **Axis text size** and
+  **Axis title size** apply to both styles; the top and bottom legends are laid
+  out horizontally, the right one vertically (with row spacing so the keys no
+  longer touch and a gap between the legend title and the first row), and the
+  flow style keeps its own defaults (right, 13.2 / 16.5 pt) while the grouped
+  style defaults to top, 12.5 / 14.5 pt.
+  **Show percentages** now also drives the labels of the grouped style: it
+  defaults to on there and stays off for the flow style. Switching the plot
+  style resets those style-dependent options to the default of that style.
+* The flow style no longer emits the `stat_flow()` warning ("arguments imply
+  differing number of rows") when a panel has fewer than two x-axis categories:
+  the flow layer is skipped instead (the stacked columns are still drawn).
+* The Cell Percentage Plot **Plot Options** are grouped under small sub-headings
+  - **Bars**, **Y axis** (grouped only), **Percent labels**, **Axes & text**,
+  **Legend**, **Canvas** - so the controls follow the order of the figure. The
+  style-specific controls sit right below **Plot style** / **Level to show**,
+  `Legend position` is only shown while **Show legend** is ticked, and the
+  cluster-count hint moved next to the legend options. Every sub-group is
+  collapsible (click its heading) and expanded by default.
+* Fixed an endless plot re-render loop on the Cell Percentage Plot (the plot
+  kept flickering between the drawn plot and the spinner). Root cause: AdminLTE
+  scrolls `.wrapper` (`height: 100%; overflow-y: auto`), not the document, so
+  the `html { overflow-y: scroll; scrollbar-gutter: stable; }` guard never
+  covered the real scroll container. Whenever the page height hovered around
+  the viewport height, the wrapper scrollbar appearing / disappearing shifted
+  the content width by ~17px, which changed `clientData$output_cellratioplot_width`
+  and re-triggered the auto-height plot after every render. Fixes:
+  `scrollbar-gutter: stable` is now also set on `.wrapper`, and in
+  automatic-size mode the plot is rendered at the ResizeObserver-measured
+  container width (`cellratioplot_measured_width`, >= 30 px hysteresis, same as
+  DimPlot) via an explicit `width` function, so tiny scrollbar shifts can no
+  longer invalidate the plot; a transient zero / NULL width falls back to 800.
+* The grouped style never draws a y-axis tick above 100%: when a bar reaches or
+  approaches 100%, the ticks stop at 100% and the label of the 100% bar uses the
+  extra headroom added above the 100% grid line.
+
 ## DEG analysis is now four tabs
 
 The DEGs page is organised by question: **Cluster Markers**, **Conserved
