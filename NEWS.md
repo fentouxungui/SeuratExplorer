@@ -1,5 +1,54 @@
 # SeuratExplorer 0.1.13
 
+## Single scrollbar on every page
+
+* `html` is now the only vertical scroll container: `body` and `.wrapper` are
+  set to `overflow-x: clip; overflow-y: visible`. AdminLTE leaves both with
+  `overflow-y: auto`, and on pages whose content is shorter than the minimum
+  height (the content-wrapper min-height is `max(window - header, sidebar
+  height)`), the absolutely positioned `.main-sidebar` overhangs `.wrapper`
+  by ~10 px. `.wrapper` then showed a second scrollbar with an almost
+  full-height thumb right next to the document scrollbar (seen on Upload
+  Data, Feature Summary, AddModuleScore, Combination Based Cluster,
+  Feature Summary table, Cell Metadata, Object Structure, About and the
+  DEGs page when its results are empty). The page now always has exactly
+  one scrollbar, and wide content is still clipped horizontally by `clip`.
+
+## Stable plot layout while re-rendering
+
+* Plot outputs wrapped in `withSpinner()` now pass `hide.ui = FALSE`: while
+  a plot is recalculating, the previous plot stays in place and the spinner
+  is drawn on top of it, instead of hiding the output (out of document flow)
+  and replacing it with a 400 px placeholder. That placeholder collapsed the
+  plot card and the page by several hundred pixels on every parameter change,
+  which made a second scrollbar flash at the right edge of the window and
+  shifted the content by 15 px for the duration of the recalculation (all
+  eight plot tabs). The page no longer jumps while parameters change.
+
+## Dimensional Reduction Plot: minimal arrow-axis style
+
+* New **Plot style** selector in *Plot Options*: **Standard axes** (the
+  existing Seurat axes) or **Minimal arrow axes**. The arrow style replaces
+  the axes with a `theme_void()` panel: two arrow segments with the reduction
+  axis names (e.g. `UMAP 1` / `UMAP 2`, derived from the embedding column
+  names) are drawn in the bottom-left corner in data coordinates, the
+  automatic group title is hidden, and split panels are placed in a single
+  row (`ncol` = number of split levels). The arrows are only drawn on the
+  first panel unless **Draw arrows on every panel** is ticked.
+* The arrow-style controls live in a collapsible **Arrow axes** sub-group
+  right below **Plot style** (shown while *Minimal arrow axes* is selected):
+  **Arrow length (% of axis range)** (default 38.2), **Arrow line width**
+  (0.6), **Arrow head length (cm)** (0.3), **Show axis labels** and
+  **Axis label size** (4, only while *Show axis labels* is ticked), plus
+  **Draw arrows on every panel** while the plot is split.
+* **Panel title size** has its own **Panels** sub-group (shown while the plot
+  is split) and sets the facet strip titles in both styles (default 14 pt;
+  the standard style strip titles now follow it too, replacing the previous
+  ~12 pt cowplot size).
+* New controls for both styles: **Point opacity** (`alpha`), **Boxed labels**
+  (`label.box`), **Repel labels** (`repel`) and **Legend position**
+  (right / top / bottom, shown while *Show legend* is ticked).
+
 ## Dimensional Reduction Plot: Plot Options regrouped
 
 * **Data Selection** now also holds **Split by** (moved out of *Advanced

@@ -193,7 +193,7 @@ Different visualization features support different assay slots:
 - Once a dataset is loaded, the dashboard header shows its project name, cell and feature counts, default assay, and how many times the object has been modified in the current session
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/upload-data.png" alt="plot of chunk unnamed-chunk-8" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/upload-data.png" alt="plot of chunk unnamed-chunk-8" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-8</p>
 </div>
 
@@ -220,13 +220,13 @@ Different visualization features support different assay slots:
 **Example plots:**
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/Dimplot-1.png" alt="plot of chunk unnamed-chunk-9" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/Dimplot-1.png" alt="plot of chunk unnamed-chunk-9" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-9</p>
 </div><div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/Dimplot-2.png" alt="plot of chunk unnamed-chunk-9" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/Dimplot-2.png" alt="plot of chunk unnamed-chunk-9" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-9</p>
 </div><div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/Dimplot-1-highlight.png" alt="plot of chunk unnamed-chunk-9" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/Dimplot-1-highlight.png" alt="plot of chunk unnamed-chunk-9" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-9</p>
 </div>
 
@@ -257,13 +257,13 @@ Different visualization features support different assay slots:
 **Example plots:**
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/featureplot-1.png" alt="plot of chunk unnamed-chunk-10" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/featureplot-1.png" alt="plot of chunk unnamed-chunk-10" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-10</p>
 </div><div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/featureplot-2.png" alt="plot of chunk unnamed-chunk-10" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/featureplot-2.png" alt="plot of chunk unnamed-chunk-10" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-10</p>
 </div><div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/featureplot-3.png" alt="plot of chunk unnamed-chunk-10" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/featureplot-3.png" alt="plot of chunk unnamed-chunk-10" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-10</p>
 </div>
 
@@ -290,25 +290,25 @@ Different visualization features support different assay slots:
 **Example plots:**
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/violin-1.png" alt="plot of chunk unnamed-chunk-11" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/violin-1.png" alt="plot of chunk unnamed-chunk-11" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-11</p>
 </div><div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/violin-2.png" alt="plot of chunk unnamed-chunk-11" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/violin-2.png" alt="plot of chunk unnamed-chunk-11" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-11</p>
 </div><div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/violin-3.png" alt="plot of chunk unnamed-chunk-11" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/violin-3.png" alt="plot of chunk unnamed-chunk-11" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-11</p>
 </div><div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/violin-4.png" alt="plot of chunk unnamed-chunk-11" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/violin-4.png" alt="plot of chunk unnamed-chunk-11" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-11</p>
 </div><div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/violin-5.png" alt="plot of chunk unnamed-chunk-11" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/violin-5.png" alt="plot of chunk unnamed-chunk-11" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-11</p>
 </div><div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/violin-6.png" alt="plot of chunk unnamed-chunk-11" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/violin-6.png" alt="plot of chunk unnamed-chunk-11" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-11</p>
 </div><div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/violin-7.png" alt="plot of chunk unnamed-chunk-11" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/violin-7.png" alt="plot of chunk unnamed-chunk-11" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-11</p>
 </div>
 
@@ -337,10 +337,10 @@ Different visualization features support different assay slots:
 **Example plots:**
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/dotplot.png" alt="plot of chunk unnamed-chunk-12" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/dotplot.png" alt="plot of chunk unnamed-chunk-12" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-12</p>
 </div><div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/dotplot-1.png" alt="plot of chunk unnamed-chunk-12" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/dotplot-1.png" alt="plot of chunk unnamed-chunk-12" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-12</p>
 </div>
 
@@ -369,7 +369,7 @@ Different visualization features support different assay slots:
 **Example plots:**
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/heatmap-cell-level.png" alt="plot of chunk unnamed-chunk-13" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/heatmap-cell-level.png" alt="plot of chunk unnamed-chunk-13" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-13</p>
 </div>
 
@@ -394,7 +394,7 @@ Different visualization features support different assay slots:
 **Example plots:**
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/heatmap-group-level.png" alt="plot of chunk unnamed-chunk-14" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/heatmap-group-level.png" alt="plot of chunk unnamed-chunk-14" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-14</p>
 </div>
 
@@ -419,10 +419,10 @@ Different visualization features support different assay slots:
 **Example plots:**
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/ridge-plot.png" alt="plot of chunk unnamed-chunk-15" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/ridge-plot.png" alt="plot of chunk unnamed-chunk-15" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-15</p>
 </div><div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/ridge-plot-2.png" alt="plot of chunk unnamed-chunk-15" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/ridge-plot-2.png" alt="plot of chunk unnamed-chunk-15" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-15</p>
 </div>
 
@@ -451,10 +451,10 @@ Different visualization features support different assay slots:
 **Example plots:**
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/cell-ratio.png" alt="plot of chunk unnamed-chunk-16" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/cell-ratio.png" alt="plot of chunk unnamed-chunk-16" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-16</p>
 </div><div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/cell-ratio-2.png" alt="plot of chunk unnamed-chunk-16" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/cell-ratio-2.png" alt="plot of chunk unnamed-chunk-16" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-16</p>
 </div>
 
@@ -505,14 +505,14 @@ After results are shown, selecting a row in the results table reveals links to e
 **Screen shots:**
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/DEGs-2.png" alt="plot of chunk unnamed-chunk-17" width="50%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/DEGs-2.png" alt="plot of chunk unnamed-chunk-17" width="50%" />
 <p class="caption">plot of chunk unnamed-chunk-17</p>
 </div>
 
 #### Output description
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/DEGs-4.jpg" alt="plot of chunk unnamed-chunk-18" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/DEGs-4.jpg" alt="plot of chunk unnamed-chunk-18" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-18</p>
 </div>
 
@@ -543,7 +543,7 @@ Highly expressed genes can reflect the main functions of cells. There are two ap
 
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/Find-Top-Genes-by-Cell.jpg" alt="plot of chunk unnamed-chunk-19" width="80%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/Find-Top-Genes-by-Cell.jpg" alt="plot of chunk unnamed-chunk-19" width="80%" />
 <p class="caption">plot of chunk unnamed-chunk-19</p>
 </div>
 
@@ -573,7 +573,7 @@ For each cluster, calculate the ``top n`` highly expressed genes by accumulated 
 - Supports switching between assays containing the `counts` slot
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/Find-Top-Genes-by-Mean-UMI-counts.jpg" alt="plot of chunk unnamed-chunk-20" width="80%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/Find-Top-Genes-by-Mean-UMI-counts.jpg" alt="plot of chunk unnamed-chunk-20" width="80%" />
 <p class="caption">plot of chunk unnamed-chunk-20</p>
 </div>
 
@@ -598,7 +598,7 @@ Summarize features of interest by cluster, including positive cell percentage an
 - Supports switching between assays containing the `data` slot
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/gene-short-summary.jpg" alt="plot of chunk unnamed-chunk-21" width="80%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/gene-short-summary.jpg" alt="plot of chunk unnamed-chunk-21" width="80%" />
 <p class="caption">plot of chunk unnamed-chunk-21</p>
 </div>
 
@@ -635,14 +635,14 @@ Calculates correlation values for gene pairs within cells from a cluster. Suppor
 The results table and the scatter panel share one row of the page, so a correlation can be inspected without leaving it. Clicking a row in the results table loads that gene pair into the scatter below; two features can also be typed in by hand. Either axis can be a gene of the assay or a numeric metadata column, points can be coloured by a discrete metadata column (custom cluster colours are reused), the point size is adjustable for dense plots, and a loess curve can be added to judge whether the relation is linear.
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/featurecorrelation.jpg" alt="plot of chunk unnamed-chunk-22" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/featurecorrelation.jpg" alt="plot of chunk unnamed-chunk-22" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-22</p>
 </div>
 
 #### Output description
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/feature-correlation-output.jpg" alt="plot of chunk unnamed-chunk-23" width="40%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/feature-correlation-output.jpg" alt="plot of chunk unnamed-chunk-23" width="40%" />
 <p class="caption">plot of chunk unnamed-chunk-23</p>
 </div>
 
@@ -695,7 +695,7 @@ Dot Plot and Feature Plot use continuous expression colors, so they are not affe
 **Example plots:**
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/UnitedColors.png" alt="plot of chunk unnamed-chunk-24" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/UnitedColors.png" alt="plot of chunk unnamed-chunk-24" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-24</p>
 </div>
 
@@ -736,7 +736,7 @@ The metadata of all cells extracted from the meta.data slot of the Seurat object
 - Supports downloading cell metadata in ``csv`` format for further analysis
 
 <div class="figure">
-<img src="D:/GitHub_Res/SeuratExplorer/inst/extdata/www/cell-metadata.jpg" alt="plot of chunk unnamed-chunk-25" width="100%" />
+<img src="C:/Users/Xi_Lab/AppData/Local/R/win-library/4.6/SeuratExplorer/extdata/www/cell-metadata.jpg" alt="plot of chunk unnamed-chunk-25" width="100%" />
 <p class="caption">plot of chunk unnamed-chunk-25</p>
 </div>
 
@@ -944,10 +944,8 @@ SeuratExplorer is built upon excellent work by:
 #>   LAPACK version 3.12.1
 #> 
 #> locale:
-#> [1] LC_COLLATE=Chinese (Simplified)_China.utf8 
-#> [2] LC_CTYPE=Chinese (Simplified)_China.utf8   
-#> [3] LC_MONETARY=Chinese (Simplified)_China.utf8
-#> [4] LC_NUMERIC=C                               
+#> [1] LC_COLLATE=Chinese (Simplified)_China.utf8  LC_CTYPE=Chinese (Simplified)_China.utf8   
+#> [3] LC_MONETARY=Chinese (Simplified)_China.utf8 LC_NUMERIC=C                               
 #> [5] LC_TIME=Chinese (Simplified)_China.utf8    
 #> 
 #> time zone: Asia/Shanghai
@@ -957,47 +955,35 @@ SeuratExplorer is built upon excellent work by:
 #> [1] stats     graphics  grDevices utils     datasets  methods   base     
 #> 
 #> other attached packages:
-#> [1] SeuratObject_5.4.0    sp_2.2-3              SeuratExplorer_0.1.13
-#> [4] shiny_1.14.0         
+#> [1] SeuratExplorer_0.1.13 shiny_1.14.0         
 #> 
 #> loaded via a namespace (and not attached):
-#>   [1] pbapply_1.7-5         gridExtra_2.3.1       rlang_1.3.0          
-#>   [4] magrittr_2.0.5        shinydashboard_0.7.3  RcppAnnoy_0.0.23     
-#>   [7] otel_0.2.0            matrixStats_1.5.0     ggridges_0.5.7       
-#>  [10] compiler_4.6.1        systemfonts_1.3.2     png_0.1-9            
-#>  [13] vctrs_0.7.3           reshape2_1.4.5        ggalluvial_0.12.6    
-#>  [16] stringr_1.6.0         shape_1.4.6.1         pkgconfig_2.0.3      
-#>  [19] fastmap_1.2.0         fontawesome_0.5.3     labeling_0.4.3       
-#>  [22] shinyjqui_0.4.1       promises_1.5.0        markdown_2.0         
-#>  [25] ragg_1.5.2            xfun_0.60             cachem_1.1.0         
-#>  [28] litedown_0.11         jsonlite_2.0.0        later_1.4.8          
-#>  [31] irlba_2.3.7           parallel_4.6.1        cluster_2.1.8.2      
-#>  [34] R6_2.6.1              ica_1.0-3             bslib_0.12.0         
-#>  [37] stringi_1.8.9         RColorBrewer_1.1-3    parallelly_1.48.0    
-#>  [40] pkgload_1.5.3         jquerylib_0.1.4       scattermore_1.2      
-#>  [43] knitr_1.52            Rcpp_1.1.2            future.apply_1.20.2  
-#>  [46] sctransform_0.4.3     httpuv_1.6.17         Matrix_1.7-5         
-#>  [49] igraph_2.3.3          tidyselect_1.2.1      dichromat_2.0-1      
-#>  [52] stringfish_0.19.2     codetools_0.2-20      miniUI_0.1.2         
-#>  [55] curl_8.0.0            listenv_1.0.0         pkgbuild_1.4.8       
-#>  [58] lattice_0.22-9        tibble_3.3.1          plyr_1.8.9           
-#>  [61] withr_3.0.3           S7_0.2.2              evaluate_1.0.5       
-#>  [64] Rtsne_0.17            future_1.75.0         fastDummies_1.7.6    
-#>  [67] desc_1.4.3            RcppParallel_6.2.1    circlize_0.4.18      
-#>  [70] pillar_1.11.1         shinycssloaders_1.1.0 Seurat_6.0.0         
-#>  [73] KernSmooth_2.23-26    DT_0.34.0             shinyjs_2.1.1        
-#>  [76] generics_0.1.4        rprojroot_2.1.1       RcppHNSW_0.7.0       
-#>  [79] ggplot2_4.0.3         scales_1.4.0          globals_0.19.1       
-#>  [82] xtable_1.8-8          qs2_0.3.1             glue_1.8.1           
-#>  [85] tools_4.6.1           RSpectra_0.16-2       colourpicker_1.3.0   
-#>  [88] RANN_2.6.3            dotCall64_1.2         cowplot_1.2.0        
-#>  [91] grid_4.6.1            crosstalk_1.2.2       shinyBS_0.65.0       
-#>  [94] colorspace_2.1-3      patchwork_1.3.2       cli_3.6.6            
-#>  [97] textshaping_1.0.5     spam_2.11-4           dplyr_1.2.1          
-#> [100] uwot_0.2.5            gtable_0.3.6          pls_2.9-0            
-#> [103] sass_0.4.10           digest_0.6.39         progressr_1.0.0      
-#> [106] ggrepel_0.9.8         htmlwidgets_1.6.4     farver_2.1.2         
-#> [109] memoise_2.0.1         htmltools_0.5.9       lifecycle_1.0.5      
-#> [112] httr_1.4.9            shinyWidgets_0.9.1    GlobalOptions_0.1.4  
-#> [115] mime_0.13             MASS_7.3-65
+#>   [1] pbapply_1.7-5         gridExtra_2.3.1       rlang_1.3.0           magrittr_2.0.5       
+#>   [5] shinydashboard_0.7.3  RcppAnnoy_0.0.23      otel_0.2.0            matrixStats_1.5.0    
+#>   [9] ggridges_0.5.7        compiler_4.6.1        systemfonts_1.3.2     ggalluvial_0.12.6    
+#>  [13] png_0.1-9             vctrs_0.7.3           reshape2_1.4.5        stringr_1.6.0        
+#>  [17] pkgconfig_2.0.3       fastmap_1.2.0         fontawesome_0.5.3     labeling_0.4.3       
+#>  [21] shinyjqui_0.4.1       promises_1.5.0        markdown_2.0          ragg_1.5.2           
+#>  [25] purrr_1.2.2           xfun_0.60             cachem_1.1.0          litedown_0.11        
+#>  [29] jsonlite_2.0.0        later_1.4.8           irlba_2.3.7           parallel_4.6.1       
+#>  [33] cluster_2.1.8.2       R6_2.6.1              ica_1.0-3             bslib_0.12.0         
+#>  [37] stringi_1.8.9         RColorBrewer_1.1-3    parallelly_1.48.0     jquerylib_0.1.4      
+#>  [41] scattermore_1.2       Rcpp_1.1.2            knitr_1.52            future.apply_1.20.2  
+#>  [45] sctransform_0.4.3     httpuv_1.6.17         Matrix_1.7-5          igraph_2.3.3         
+#>  [49] tidyselect_1.2.1      rstudioapi_0.19.0     dichromat_2.0-1       yaml_2.3.12          
+#>  [53] codetools_0.2-20      miniUI_0.1.2          listenv_1.0.0         lattice_0.22-9       
+#>  [57] tibble_3.3.1          plyr_1.8.9            withr_3.0.3           S7_0.2.2             
+#>  [61] evaluate_1.0.5        Rtsne_0.17            future_1.75.0         fastDummies_1.7.6    
+#>  [65] pillar_1.11.1         shinycssloaders_1.1.0 Seurat_6.0.0          KernSmooth_2.23-26   
+#>  [69] DT_0.34.0             shinyjs_2.1.1         generics_0.1.4        RcppHNSW_0.7.0       
+#>  [73] sp_2.2-3              ggplot2_4.0.3         commonmark_2.0.0      scales_1.4.0         
+#>  [77] globals_0.19.1        xtable_1.8-8          glue_1.8.1            tools_4.6.1          
+#>  [81] RSpectra_0.16-2       colourpicker_1.3.0    RANN_2.6.3            dotCall64_1.2        
+#>  [85] cowplot_1.2.0         grid_4.6.1            tidyr_1.3.2           crosstalk_1.2.2      
+#>  [89] shinyBS_0.65.0        patchwork_1.3.2       cli_3.6.6             textshaping_1.0.5    
+#>  [93] spam_2.11-4           dplyr_1.2.1           uwot_0.2.5            gtable_0.3.6         
+#>  [97] pls_2.9-0             sass_0.4.10           digest_0.6.39         progressr_1.0.0      
+#> [101] ggrepel_0.9.8         htmlwidgets_1.6.4     SeuratObject_5.4.0    farver_2.1.2         
+#> [105] memoise_2.0.1         htmltools_0.5.9       lifecycle_1.0.5       httr_1.4.9           
+#> [109] shinyWidgets_0.9.1    mime_0.13             MASS_7.3-65
 ```

@@ -627,7 +627,7 @@ explorer_server <- function(input, output, session, data, verbose=FALSE){
 
   output$dimplot_resizable_ui <- renderUI({
     if (input$DimPlotMode) {
-      withSpinner(plotOutput("dimplot",height = "auto"))
+      withSpinner(plotOutput("dimplot", height = "auto"), hide.ui = FALSE)
     }else{
       create_resizable_plot_ui(plot_id = 'dimplot', initial_width = 800, initial_height = 720)
     }
@@ -675,28 +675,73 @@ explorer_server <- function(input, output, session, data, verbose=FALSE){
       dim_lv <- levels(cds@meta.data[, isolate(input$DimClusterResolution)])
       dim_cols <- unname(complete_cluster_colors(dim_color_map, dim_lv))
     }
-    if (is.null(DimSplit.Revised())) { # not split
-      p <- Seurat::DimPlot(cds,
-                           reduction = input$DimDimensionReduction,
-                           label = input$DimShowLabel,
-                           pt.size = input$DimPointSize,
-                           label.size = input$DimLabelSize,
-                           group.by = isolate(input$DimClusterResolution),
-                           cols = dim_cols,
-                           cells.highlight = dim_cells_highlighted)
-      }else{ # split
-      plot_numbers <- length(levels(cds@meta.data[,DimSplit.Revised()]))
-      p <- Seurat::DimPlot(cds, reduction = input$DimDimensionReduction,
-                           label = input$DimShowLabel, pt.size = input$DimPointSize,
-                           label.size = input$DimLabelSize,
-                           group.by = isolate(input$DimClusterResolution),
-                           split.by = DimSplit.Revised(),
-                           ncol = ceiling(sqrt(plot_numbers)),
-                           cols = dim_cols,
-                           cells.highlight = dim_cells_highlighted)
+    # Plot style: "standard" keeps the Seurat axes, "arrows" uses the minimal
+    # theme_void panel with arrow axes (see dimPlotArrowAxes()).
+    dim_style <- if (is.null(input$DimPlotStyle)) "standard" else input$DimPlotStyle
+    dim_is_arrows <- identical(dim_style, "arrows")
+    dim_split <- DimSplit.Revised()
+
+    # Split layout: the standard style keeps the compact near-square grid;
+    # the arrow style puts all split panels in a single row, because the arrow
+    # axes only read well when the panels are side by side.
+    dim_ncol <- NULL
+    if (!is.null(dim_split)) {
+      plot_numbers <- length(levels(cds@meta.data[, dim_split]))
+      dim_ncol <- if (dim_is_arrows) plot_numbers else ceiling(sqrt(plot_numbers))
+    }
+
+    # combine = FALSE returns the single ggplot (one group.by column), so the
+    # arrow style can add its theme/layers and the legend can be positioned
+    # directly on the plot.
+    p <- Seurat::DimPlot(cds,
+                         reduction = input$DimDimensionReduction,
+                         label = input$DimShowLabel,
+                         pt.size = input$DimPointSize,
+                         label.size = input$DimLabelSize,
+                         alpha = num_or(input$DimPointOpacity, 1),
+                         label.box = isTRUE(input$DimLabelBox),
+                         repel = isTRUE(input$DimLabelRepel),
+                         group.by = isolate(input$DimClusterResolution),
+                         split.by = dim_split,
+                         ncol = dim_ncol,
+                         cols = dim_cols,
+                         cells.highlight = dim_cells_highlighted,
+                         combine = FALSE)[[1]]
+
+    dim_strip_size <- num_or(input$DimStripTextSize, 14)
+    if (dim_is_arrows) {
+      dim_axis_labels <- gsub("_", " ", colnames(p$data)[1:2], fixed = TRUE)
+      dim_split_levels <- if (is.null(dim_split)) NULL else levels(p$data[[dim_split]])
+      p <- dimPlotArrowAxes(
+        p,
+        axis_labels = dim_axis_labels,
+        split_var = dim_split,
+        split_levels = dim_split_levels,
+        arrow_frac = num_or(input$DimArrowLength, 38.2) / 100,
+        line_width = num_or(input$DimArrowLineWidth, 0.6),
+        head_size = num_or(input$DimArrowHeadSize, 0.3),
+        text_size = num_or(input$DimArrowAxisTextSize, 4),
+        show_labels = isTRUE(input$DimArrowShowAxisLabels),
+        all_panels = isTRUE(input$DimArrowAllPanels),
+        strip_size = dim_strip_size
+      )
+      # The arrow style drops the automatic group title: in a split plot the
+      # panel titles already name the panels.
+      p <- p + ggplot2::labs(title = NULL)
+    } else if (!is.null(dim_split)) {
+      # Panel title size applies to the standard style strip titles as well.
+      p <- p + ggplot2::theme(strip.text = ggplot2::element_text(size = dim_strip_size))
+    }
+
+    if (!isTRUE(input$DimShowLegend)) {
+      p <- p + NoLegend()
+    } else {
+      dim_legend_pos <- input$DimLegendPos
+      if (is.null(dim_legend_pos) || length(dim_legend_pos) != 1L ||
+          !dim_legend_pos %in% c("right", "top", "bottom")) {
+        dim_legend_pos <- "right"
       }
-    if(!input$DimShowLegend){
-      p <- p & NoLegend()
+      p <- p + ggplot2::theme(legend.position = dim_legend_pos)
     }
     if (input$DimPlotMode) {
       plot_w <- num_or(dimplot_width(), 800)
@@ -819,7 +864,7 @@ explorer_server <- function(input, output, session, data, verbose=FALSE){
 
   output$featureplot_resizable_ui <- renderUI({
     if (input$FeaturePlotMode) {
-      withSpinner(plotOutput("featureplot",height = "auto"))
+      withSpinner(plotOutput("featureplot", height = "auto"), hide.ui = FALSE)
     }else{
       create_resizable_plot_ui(plot_id = 'featureplot', initial_width = 800, initial_height = 720)
     }
@@ -1106,7 +1151,7 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
 
   output$vlnplot_resizable_ui <- renderUI({
     if (input$VlnPlotMode) {
-      withSpinner(plotOutput("vlnplot",height = "auto"))
+      withSpinner(plotOutput("vlnplot", height = "auto"), hide.ui = FALSE)
     }else{
       create_resizable_plot_ui(plot_id = 'vlnplot')
     }
@@ -1421,7 +1466,7 @@ num_or(session$clientData$output_vlnplot_width, 800) * num_or(input$VlnPlotHWRat
 
   output$dotplot_resizable_ui <- renderUI({
     if (input$DotPlotMode) {
-      withSpinner(plotOutput("dotplot",height = "auto"))
+      withSpinner(plotOutput("dotplot", height = "auto"), hide.ui = FALSE)
     }else{
       create_resizable_plot_ui(plot_id = 'dotplot', initial_width = 800, initial_height = 720)
     }
@@ -1581,7 +1626,7 @@ num_or(session$clientData$output_dotplot_width, 800) * num_or(input$DotPlotHWRat
 
   output$heatmap_resizable_ui <- renderUI({
     if (input$HeatmapPlotMode) {
-      withSpinner(plotOutput("heatmap",height = "auto"))
+      withSpinner(plotOutput("heatmap", height = "auto"), hide.ui = FALSE)
     }else{
       create_resizable_plot_ui(plot_id = 'heatmap', initial_width = 800, initial_height = 720)
     }
@@ -1722,7 +1767,7 @@ num_or(session$clientData$output_heatmap_width, 800) * num_or(input$HeatmapPlotH
 
   output$averagedheatmap_resizable_ui <- renderUI({
     if (input$AveragedHeatmapPlotMode) {
-      withSpinner(plotOutput("averagedheatmap",height = "auto"))
+      withSpinner(plotOutput("averagedheatmap", height = "auto"), hide.ui = FALSE)
     }else{
       create_resizable_plot_ui(plot_id = 'averagedheatmap', initial_width = 800, initial_height = 720)
     }
@@ -1928,7 +1973,7 @@ num_or(session$clientData$output_averagedheatmap_width, 800) * num_or(input$Aver
 
   output$ridgeplot_resizable_ui <- renderUI({
     if (input$RidgeplotPlotMode) {
-      withSpinner(plotOutput("ridgeplot",height = "auto"))
+      withSpinner(plotOutput("ridgeplot", height = "auto"), hide.ui = FALSE)
     }else{
       create_resizable_plot_ui(plot_id = 'ridgeplot', initial_width = 800, initial_height = 720)
     }
@@ -2361,7 +2406,7 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
 
   output$cellratioplot_resizable_ui <- renderUI({
     if (input$CellratioMode) {
-      withSpinner(plotOutput("cellratioplot",height = "auto"))
+      withSpinner(plotOutput("cellratioplot", height = "auto"), hide.ui = FALSE)
     }else{
       create_resizable_plot_ui(plot_id = 'cellratioplot', initial_width = 800, initial_height = 720)
     }

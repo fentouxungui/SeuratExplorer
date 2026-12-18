@@ -102,12 +102,24 @@ param_hints <- function() {
     DimClusterResolution = "Metadata column that defines the groups used to color and label the cells.",
     DimShowLabel = "Print each group name at the center of its cells.",
     DimShowLegend = "Show the color legend next to the plot.",
+    DimLegendPos = "Where the legend is drawn: right, top or bottom.",
     DimLabelSize = "Font size of the group labels.",
+    DimLabelBox = "Draw a white box behind each group label so it stays readable on top of the cells.",
+    DimLabelRepel = "Push overlapping group labels apart with ggrepel instead of printing them at the group center.",
     DimPointSize = "Size of each cell's point. Smaller values keep dense embeddings readable.",
+    DimPointOpacity = "Opacity of the points (1 = opaque). Lower values show the point density in crowded embeddings.",
     DimSplit = "Draw one panel per level of this metadata column.",
     DimHighlightedClusters = "Color only these groups; the other cells are drawn in gray.",
     DimPlotMode = "Let SeuratExplorer size the plotting area to the window. Turn off to set the width and height yourself.",
     DimPlotHWRatio = "Height of the plot relative to its width when the plotting area is sized automatically.",
+    DimPlotStyle = "How the axes are drawn: the standard Seurat axes with ticks and titles, or a minimal theme_void panel with two arrow axes labelled with the reduction names.",
+    DimArrowLength = "Length of the two axis arrows as a percentage of the embedding axis range (38.2% = 1 - 0.618, the golden-ratio example).",
+    DimArrowLineWidth = "Thickness of the axis arrow lines.",
+    DimArrowHeadSize = "Length of the arrow heads in centimetres.",
+    DimArrowAxisTextSize = "Font size of the axis labels drawn next to the arrows.",
+    DimArrowShowAxisLabels = "Print the axis names (e.g. UMAP 1 / UMAP 2) next to the arrows. Turn off to keep only the arrows.",
+    DimArrowAllPanels = "Draw the axis arrows on every split panel instead of only on the first one.",
+    DimStripTextSize = "Font size of the panel titles when the plot is split.",
     FeatureGeneSymbol = "One gene per line (or comma-separated); each gene is drawn on the embedding.",
     FeatureDimensionReduction = "Embedding used to lay out the cells.",
     FeatureAssay = "Assay that supplies the expression values.",
@@ -341,6 +353,10 @@ param_hints_js <- function(hints) {
 # option text.
 param_option_hints <- function() {
   list(
+    DimPlotStyle = c(
+      "Standard axes" = "The default Seurat axes: axis lines with ticks and the UMAP_1 / UMAP_2 axis titles.",
+      "Minimal arrow axes" = "A theme_void panel with two arrows (and their axis names) drawn in the bottom-left corner in data coordinates; split panels are laid out in a single row and the automatic group title is hidden."
+    ),
     TopGenesMethod = c(
       "By cell" = "For every cell, keep the genes above the UMI share cutoff, then summarise them per group. Answers what each cell is made of.",
       "By accumulated UMI counts" = "For every group, rank genes by their total UMI counts and return the top N. Answers which genes dominate each group."
@@ -424,14 +440,43 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "dimplot_options", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
-                                          subtitle = "Points, labels, highlight, legend, and the plotting area.",
+                                          subtitle = "Plot style, axes, points, labels, highlight, panels, legend, and the plotting area.",
+                                          selectInput("DimPlotStyle", "Plot style:",
+                                                      choices = c("Standard axes" = "standard",
+                                                                  "Minimal arrow axes" = "arrows"),
+                                                      selected = "standard"),
+                                          conditionalPanel(
+                                            condition = "input.DimPlotStyle == 'arrows'",
+                                            param_subgroup(
+                                              "Arrow axes",
+                                              sliderInput("DimArrowLength", "Arrow length (% of axis range):",
+                                                          min = 10, max = 60, value = 38.2, step = 0.5),
+                                              sliderInput("DimArrowLineWidth", "Arrow line width:",
+                                                          min = 0.1, max = 2, value = 0.6, step = 0.1),
+                                              sliderInput("DimArrowHeadSize", "Arrow head length (cm):",
+                                                          min = 0.1, max = 0.8, value = 0.3, step = 0.05),
+                                              checkboxInput("DimArrowShowAxisLabels", label = "Show axis labels", TRUE),
+                                              conditionalPanel(
+                                                condition = "input.DimArrowShowAxisLabels == true",
+                                                sliderInput("DimArrowAxisTextSize", "Axis label size:",
+                                                            min = 2, max = 10, value = 4, step = 0.5)
+                                              ),
+                                              conditionalPanel(
+                                                condition = "input.DimSplit != null && input.DimSplit != 'None'",
+                                                checkboxInput("DimArrowAllPanels", label = "Draw arrows on every panel", FALSE)
+                                              )
+                                            )
+                                          ),
                                           param_subgroup(
                                             "Points & labels",
                                             sliderInput("DimPointSize", label = "Point size:", min = 0.001, max = 2, value = 0.8),
+                                            sliderInput("DimPointOpacity", label = "Point opacity:", min = 0.1, max = 1, value = 1, step = 0.05),
                                             checkboxInput("DimShowLabel", label = "Show cluster label", TRUE),
                                             conditionalPanel(
                                               condition = "input.DimShowLabel == true",
-                                              sliderInput("DimLabelSize", label = "Label size:", min = 0, max = 20, value = 7)
+                                              sliderInput("DimLabelSize", label = "Label size:", min = 0, max = 20, value = 7),
+                                              checkboxInput("DimLabelBox", label = "Boxed labels", FALSE),
+                                              checkboxInput("DimLabelRepel", label = "Repel labels", FALSE)
                                             )
                                           ),
                                           param_subgroup(
@@ -439,9 +484,23 @@ explorer_body_ui <- function(tab_list){
                                             withSpinner(uiOutput("DimHighlightedClusters.UI"), proxy.height = "10px"),
                                             uiOutput("DimManyClustersHint.UI")
                                           ),
+                                          conditionalPanel(
+                                            condition = "input.DimSplit != null && input.DimSplit != 'None'",
+                                            param_subgroup(
+                                              "Panels",
+                                              sliderInput("DimStripTextSize", "Panel title size:",
+                                                          min = 8, max = 24, value = 14, step = 1)
+                                            )
+                                          ),
                                           param_subgroup(
                                             "Legend",
                                             checkboxInput("DimShowLegend", label = "Show legend", TRUE),
+                                            conditionalPanel(
+                                              condition = "input.DimShowLegend == true",
+                                              selectInput("DimLegendPos", "Legend position:",
+                                                          choices = c("Right" = "right", "Top" = "top", "Bottom" = "bottom"),
+                                                          selected = "right")
+                                            ),
                                             p("Colors can be set in Cluster Colors (sidebar).",
                                               style = "font-size: 11px; color: #5C636A; margin: 6px 0 0 0;")
                                           ),
@@ -2447,20 +2506,38 @@ explorer_global_css <- function() {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
           }
 
-          /* Reserve the vertical scrollbar so auto-sized plots cannot feed a
-             scrollbar-appears/disappears loop back into their measured width. */
+          /* Keep the document's vertical scrollbar slot permanently reserved.
+             The document (html) is the real scroll container: AdminLTE's
+             app.js sets the heights of body, html and .wrapper to auto, so
+             `.wrapper` never scrolls itself and a gutter reserved on it would
+             only take 15px away from every page. A permanent root slot keeps
+             the page width constant whether or not the scrollbar thumb is
+             shown, so auto-sized plots cannot feed a scrollbar shift back
+             into their measured width and short / tall pages line up. */
           html {
             overflow-y: scroll;
             scrollbar-gutter: stable;
           }
 
-          /* AdminLTE scrolls .wrapper (height: 100%; overflow-y: auto) instead
-             of the document, so the gutter has to be reserved there as well -
-             otherwise the wrapper's own scrollbar appearing / disappearing
-             still shifts the content width (and every auto-sized plot) by
-             ~17px and keeps retriggering the render. */
-          .wrapper {
-            scrollbar-gutter: stable;
+          /* Make html the ONLY vertical scroll container. AdminLTE gives both
+             body and .wrapper `overflow-y: auto`; on any page whose content
+             is shorter than the minimum height (content-wrapper min-height =
+             max(window - header, sidebar height), set by AdminLTE's fix()),
+             the absolutely positioned .main-sidebar sticks out ~10px below
+             .wrapper, so .wrapper (and then body) grew a second scrollbar
+             with an almost full-height thumb next to the document scrollbar.
+             `overflow-x: clip` keeps wide content from widening the page and,
+             unlike `hidden`, lets `overflow-y: visible` stay visible, so the
+             10px sidebar overhang simply becomes part of the document scroll
+             instead of creating a nested scroll container. */
+          html body {
+            overflow-x: clip;
+            overflow-y: visible;
+          }
+
+          html .wrapper {
+            overflow-x: clip;
+            overflow-y: visible;
           }
 
           /* Sidebar menu: compact spacing */
