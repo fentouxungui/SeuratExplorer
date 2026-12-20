@@ -712,18 +712,48 @@ explorer_server <- function(input, output, session, data, verbose=FALSE){
     if (dim_is_arrows) {
       dim_axis_labels <- gsub("_", " ", colnames(p$data)[1:2], fixed = TRUE)
       dim_split_levels <- if (is.null(dim_split)) NULL else levels(p$data[[dim_split]])
+      dim_arrow_frac <- num_or(input$DimArrowLength, 38.2) / 100
+      # Arrow-axis range: floor/ceil of the full data range padded by 5% of
+      # its span on each side (Seurat FeaturePlot limits + ggplot2's default
+      # 5% expansion used by DimPlot), so the arrows sit slightly outside the
+      # cells instead of touching the outermost points. p$data holds every
+      # cell, so all split facets share the same range.
+      dim_rng <- arrowAxisRange(p$data[[1]], p$data[[2]], pad = 0.05)
+      dim_xr <- dim_rng$x
+      dim_yr <- dim_rng$y
+      dim_pad <- 0.32
+      if (diff(dim_xr) > 0 && diff(dim_yr) > 0) {
+        # Fixed panel limits covering the padded range plus room for the axis
+        # labels below / left of the arrow origin (the default scale expansion
+        # alone would clip them once the arrows move outward).
+        dim_x_len <- diff(dim_xr) * dim_arrow_frac
+        dim_y_len <- diff(dim_yr) * dim_arrow_frac
+        p <- suppressMessages(
+          p +
+            ggplot2::scale_x_continuous(
+              limits = c(dim_xr[1] - dim_pad * dim_x_len, dim_xr[2] + 0.02 * diff(dim_xr)),
+              expand = c(0, 0)
+            ) +
+            ggplot2::scale_y_continuous(
+              limits = c(dim_yr[1] - dim_pad * dim_y_len, dim_yr[2] + 0.02 * diff(dim_yr)),
+              expand = c(0, 0)
+            )
+        )
+      }
       p <- dimPlotArrowAxes(
         p,
         axis_labels = dim_axis_labels,
         split_var = dim_split,
         split_levels = dim_split_levels,
-        arrow_frac = num_or(input$DimArrowLength, 38.2) / 100,
+        arrow_frac = dim_arrow_frac,
         line_width = num_or(input$DimArrowLineWidth, 0.6),
         head_size = num_or(input$DimArrowHeadSize, 0.3),
         text_size = num_or(input$DimArrowAxisTextSize, 4),
         show_labels = isTRUE(input$DimArrowShowAxisLabels),
         all_panels = isTRUE(input$DimArrowAllPanels),
-        strip_size = dim_strip_size
+        strip_size = dim_strip_size,
+        x_range = dim_xr,
+        y_range = dim_yr
       )
       # The arrow style drops the automatic group title: in a split plot the
       # panel titles already name the panels.
@@ -931,32 +961,201 @@ explorer_server <- function(input, output, session, data, verbose=FALSE){
       if(!any(features_dimplot$features_current %in% c(rownames(cds[[feature_assay]]),data$extra_qc_options))){
         p <- empty_plot
       }else{
-        if(is.null(FeatureSplit.Revised())) { # not split
-          p <- Seurat::FeaturePlot(cds,
+        feat_style <- if (is.null(input$FeaturePlotStyle)) "standard" else input$FeaturePlotStyle
+        feat_is_arrows <- identical(feat_style, "arrows")
+        feat_split <- FeatureSplit.Revised()
+        feat_title_size <- num_or(input$FeatureTitleSize, 16)
+        
+        if (feat_is_arrows) {
+          # Minimal arrow-axis style: build the individual panels (combine = FALSE)
+          # so each one can get the theme_void + arrow look, then lay them out like
+          # the standard FeaturePlot (genes on Seurat's default grid unless a single
+          # gene is split, which becomes one row of panels).
+          feat_plots <- Seurat::FeaturePlot(cds,
                                    features = features_dimplot$features_current,
                                    pt.size = input$FeaturePointSize,
                                    reduction = feature_reduction,
                                    slot = input$FeatureSlot,
                                    cols = c(input$FeaturePlotLowestExprColor,input$FeaturePlotHighestExprColor),
+                                   split.by = feat_split,
                                    label = input$FeatureShowLabel,
                                    label.size = input$FeatureLabelSize,
                                    alpha = input$FeaturePointAlpha,
                                    min.cutoff = expr_min_cutoff,
-                                   max.cutoff = expr_max_cutoff)
-
-        }else{ # split
-          p <- Seurat::FeaturePlot(cds,
-                                   features = features_dimplot$features_current,
-                                   pt.size = input$FeaturePointSize,
-                                   reduction = feature_reduction,
-                                   slot = input$FeatureSlot,
-                                   cols =  c(input$FeaturePlotLowestExprColor,input$FeaturePlotHighestExprColor),
-                                   split.by = FeatureSplit.Revised(),
-                                   label = input$FeatureShowLabel,
-                                   label.size = input$FeatureLabelSize,
-                                   alpha = input$FeaturePointAlpha,
-                                   min.cutoff = expr_min_cutoff,
-                                   max.cutoff = expr_max_cutoff)
+                                   max.cutoff = expr_max_cutoff,
+                                   combine = FALSE)
+        
+          # Seurat pins every FeaturePlot panel to the floor/ceil range of the
+          # full embedding with fixed position scales. The arrows (and the axis
+          # name text below / left of the arrow origin) are drawn in data
+          # coordinates outside that range, so those limits censor them
+          # (coord clip = "off" does not rescue scale oob). Replace the position
+          # scales with limits padded by the same global range so the labels fit
+          # and every panel shares one consistent view.
+          feat_emb <- Seurat::Embeddings(cds, reduction = feature_reduction)[, 1:2, drop = FALSE]
+          # Arrow-axis range: Seurat's floor/ceil full-embedding limits padded
+          # by 5% of the span on each side, so the arrows sit slightly outside
+          # the cells instead of touching the outermost points.
+          feat_rng <- arrowAxisRange(feat_emb[, 1], feat_emb[, 2], pad = 0.05)
+          feat_xr <- feat_rng$x
+          feat_yr <- feat_rng$y
+          feat_arrow_frac <- num_or(input$FeatureArrowLength, 38.2) / 100
+          feat_pad <- 0.32
+          feat_padded_xlim <- function() {
+            x_len <- diff(feat_xr) * feat_arrow_frac
+            c(feat_xr[1] - feat_pad * x_len, feat_xr[2] + 0.02 * diff(feat_xr))
+          }
+          feat_padded_ylim <- function() {
+            y_len <- diff(feat_yr) * feat_arrow_frac
+            c(feat_yr[1] - feat_pad * y_len, feat_yr[2] + 0.02 * diff(feat_yr))
+          }
+          feat_padded_scales <- function(pp) {
+            if (diff(feat_xr) <= 0 || diff(feat_yr) <= 0) return(pp)
+            suppressMessages(
+              pp +
+                ggplot2::scale_x_continuous(limits = feat_padded_xlim(), expand = c(0, 0)) +
+                ggplot2::scale_y_continuous(limits = feat_padded_ylim(), expand = c(0, 0))
+            )
+          }
+          feat_arrow_all <- isTRUE(input$FeatureArrowAllPanels)
+          feat_arrow_args <- list(
+            arrow_frac = feat_arrow_frac,
+            line_width = num_or(input$FeatureArrowLineWidth, 0.6),
+            head_size = num_or(input$FeatureArrowHeadSize, 0.3),
+            text_size = num_or(input$FeatureArrowAxisTextSize, 4),
+            show_labels = isTRUE(input$FeatureArrowShowAxisLabels),
+            title_size = feat_title_size
+          )
+          feat_style_panel <- function(pp, idx, first = (idx == 1L)) {
+            args <- c(list(
+              p = feat_padded_scales(pp),
+              axis_labels = gsub("_", " ", colnames(pp$data)[1:2], fixed = TRUE),
+              x_range = feat_xr,
+              y_range = feat_yr,
+              draw_arrows = isTRUE(first) || feat_arrow_all
+            ), feat_arrow_args)
+            do.call(dimPlotArrowAxes, args)
+          }
+        
+          if (is.null(feat_split)) {
+            feat_n <- length(feat_plots)
+            feat_ncol <- if (feat_n == 1L) 1L else if (feat_n <= 6L) 2L else if (feat_n <= 9L) 3L else 4L
+            feat_plots <- lapply(seq_along(feat_plots), function(i) feat_style_panel(feat_plots[[i]], i))
+            p <- patchwork::wrap_plots(feat_plots, ncol = feat_ncol)
+          } else {
+            feat_levels <- levels(cds@meta.data[[feat_split]])
+            feat_ns <- length(feat_levels)
+            feat_nf <- max(1L, as.integer(round(length(feat_plots) / feat_ns)))
+            feat_genes <- features_dimplot$features_current
+            # combine = FALSE lists the panels split-level first, gene second;
+            # rebuild Seurat's by.col layout: rows = genes, columns = split levels.
+            # Each gene row is its own nested patchwork whose guides are
+            # collected inside the row, so a gene's merged colorbar sits beside
+            # that gene's row instead of all collected guides being stacked at
+            # the vertical centre of the whole grid.
+            rows <- vector("list", feat_nf)
+            for (j in seq_len(feat_nf)) {
+              cells <- vector("list", feat_ns)
+              for (i in seq_len(feat_ns)) {
+                idx <- (i - 1L) * feat_nf + j
+                pp <- feat_plots[[idx]]
+                # the first gene row carries the split-level titles; the other
+                # rows are titled blank (their gene names sit on the right edge)
+                pp <- pp + ggplot2::labs(title = if (j == 1L) feat_levels[i] else NULL)
+                # in the by.col split grid every gene row gets its own axes on
+                # its first split-level panel (wrapped panels share the rows)
+                pp <- feat_style_panel(pp, idx, first = (i == 1L))
+                if (feat_nf > 1L && i == feat_ns) {
+                  # gene name on the right edge of the last column, on the same
+                  # padded y limits as the other panels (theme_void blanks axis
+                  # titles, so restore that one explicitly)
+                  if (diff(feat_yr) > 0) {
+                    pp <- suppressMessages(pp + ggplot2::scale_y_continuous(
+                      limits = feat_padded_ylim(),
+                      expand = c(0, 0),
+                      sec.axis = ggplot2::dup_axis(name = feat_genes[j])
+                    ))
+                  }
+                  pp <- pp + ggplot2::theme(axis.title.y.right = ggplot2::element_text(
+                    angle = 90, hjust = 0.5, face = "bold", size = feat_title_size
+                  ))
+                }
+                cells[[i]] <- pp
+              }
+              # one merged colorbar per gene across its split panels
+              rows[[j]] <- patchwork::wrap_plots(cells, nrow = 1, guides = "collect") &
+                ggplot2::theme(legend.position = "right")
+            }
+            p <- if (feat_nf == 1L) rows[[1]] else patchwork::wrap_plots(rows, ncol = 1)
+          }
+        } else {
+          # Standard style: unchanged Seurat call; split panels get one merged
+          # colorbar per gene instead of Seurat's NoLegend default.
+          if (is.null(feat_split)) { # not split
+            p <- Seurat::FeaturePlot(cds,
+                                     features = features_dimplot$features_current,
+                                     pt.size = input$FeaturePointSize,
+                                     reduction = feature_reduction,
+                                     slot = input$FeatureSlot,
+                                     cols = c(input$FeaturePlotLowestExprColor,input$FeaturePlotHighestExprColor),
+                                     label = input$FeatureShowLabel,
+                                     label.size = input$FeatureLabelSize,
+                                     alpha = input$FeaturePointAlpha,
+                                     min.cutoff = expr_min_cutoff,
+                                     max.cutoff = expr_max_cutoff)
+          } else { # split
+            feat_genes_std <- features_dimplot$features_current
+            if (length(feat_genes_std) <= 1L) {
+              p <- Seurat::FeaturePlot(cds,
+                                       features = feat_genes_std,
+                                       pt.size = input$FeaturePointSize,
+                                       reduction = feature_reduction,
+                                       slot = input$FeatureSlot,
+                                       cols = c(input$FeaturePlotLowestExprColor,input$FeaturePlotHighestExprColor),
+                                       split.by = feat_split,
+                                       label = input$FeatureShowLabel,
+                                       label.size = input$FeatureLabelSize,
+                                       alpha = input$FeaturePointAlpha,
+                                       min.cutoff = expr_min_cutoff,
+                                       max.cutoff = expr_max_cutoff)
+              p <- (p + patchwork::plot_layout(guides = "collect")) &
+                ggplot2::theme(legend.position = "right")
+            } else {
+              # Several genes split: build one Seurat patchwork row per gene
+              # (single-gene split layout: split-level titles on top, gene name
+              # on the right) and collect that gene's colorbar inside its own
+              # row, so each colorbar sits beside its gene row instead of the
+              # collected guides stacking at the vertical centre of the grid.
+              std_rows <- lapply(seq_along(feat_genes_std), function(jj) {
+                pg <- Seurat::FeaturePlot(cds,
+                                          features = feat_genes_std[jj],
+                                          pt.size = input$FeaturePointSize,
+                                          reduction = feature_reduction,
+                                          slot = input$FeatureSlot,
+                                          cols = c(input$FeaturePlotLowestExprColor,input$FeaturePlotHighestExprColor),
+                                          split.by = feat_split,
+                                          label = input$FeatureShowLabel,
+                                          label.size = input$FeatureLabelSize,
+                                          alpha = input$FeaturePointAlpha,
+                                          min.cutoff = expr_min_cutoff,
+                                          max.cutoff = expr_max_cutoff)
+                row <- (pg + patchwork::plot_layout(guides = "collect")) &
+                  ggplot2::theme(legend.position = "right")
+                # only the top row carries the split-level titles, matching the
+                # Seurat multi-gene split layout (lower rows just show the gene
+                # name on their right edge)
+                if (jj > 1L) row <- row & ggplot2::labs(title = NULL)
+                row
+              })
+              p <- patchwork::wrap_plots(std_rows, ncol = 1)
+            }
+          }
+          # Panel title size applies to both styles (theme_cowplot titles are 16 pt)
+          if (inherits(p, "patchwork")) {
+            p <- p & ggplot2::theme(plot.title = ggplot2::element_text(size = feat_title_size))
+          } else {
+            p <- p + ggplot2::theme(plot.title = ggplot2::element_text(size = feat_title_size))
+          }
         }
       }
     }
@@ -1212,6 +1411,51 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
         vln_use_interaction <- !is.null(vln_color_map) && !is.null(vln_split) && !vln_split_plot
         vln_cols_arg <- if (vln_use_interaction) "interaction" else NULL
 
+        # Violin plot options added to the UI (first batch).
+        vln_adjust <- suppressWarnings(as.numeric(input$VlnAdjust))
+        if (length(vln_adjust) != 1L || is.na(vln_adjust) ||
+            !is.finite(vln_adjust) || vln_adjust <= 0) {
+          vln_adjust <- 1
+        }
+        vln_sort <- if (identical(input$VlnSort, "increasing") ||
+                        identical(input$VlnSort, "decreasing")) {
+          input$VlnSort
+        } else {
+          FALSE
+        }
+        vln_log <- isTRUE(input$VlnLog)
+        vln_same_y <- isTRUE(input$VlnSameYLimits)
+        vln_y_max <- suppressWarnings(as.numeric(input$VlnYMax))
+        if (length(vln_y_max) != 1L || is.na(vln_y_max) ||
+            !is.finite(vln_y_max) || vln_y_max <= 0) {
+          vln_y_max <- NULL
+        }
+        vln_ncol <- suppressWarnings(as.integer(input$VlnNcol))
+        if (length(vln_ncol) != 1L || is.na(vln_ncol) || vln_ncol < 1L) {
+          vln_ncol <- NULL
+        }
+        # Seurat warns and ignores some options in a stacked layout; the UI
+        # hides those controls, and stale input values are ignored here too.
+        if (vln_stack) {
+          vln_sort <- FALSE
+          vln_y_max <- NULL
+          vln_ncol <- NULL
+        }
+        if (vln_log) {
+          vln_y_max <- NULL
+        }
+        vln_x_angle <- suppressWarnings(as.numeric(input$VlnXTextAngle))
+        if (length(vln_x_angle) != 1L || is.na(vln_x_angle) ||
+            !vln_x_angle %in% c(0, 45, 90)) {
+          vln_x_angle <- 0
+        }
+        vln_x_hjust <- if (vln_x_angle == 0) 0.5 else 1
+        vln_x_vjust <- if (vln_x_angle == 0) 1 else if (vln_x_angle == 90) 0.5 else 1
+        vln_x_size <- input$VlnXlabelSize
+        if (is.null(vln_x_size)) vln_x_size <- 14
+        vln_y_size <- input$VlnYlabelSize
+        if (is.null(vln_y_size)) vln_y_size <- 10
+
         if(length(features_vlnplot$features_current) == 1) { # only One Gene
           p <- Seurat::VlnPlot(cds,
                                features = features_vlnplot$features_current,
@@ -1221,9 +1465,14 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
                                split.plot = vln_split_plot,
                                cols = vln_cols_arg,
                                pt.size = input$VlnPointSize,
-                               alpha = input$VlnPointAlpha) &
-            ggplot2::theme(axis.text.x = ggplot2::element_text(size = input$VlnXlabelSize),
-                           axis.text.y = ggplot2::element_text(size = input$VlnYlabelSize)) & ggplot2::labs(x = NULL)
+                               alpha = input$VlnPointAlpha,
+                               sort = vln_sort,
+                               adjust = vln_adjust,
+                               y.max = vln_y_max,
+                               same.y.lims = vln_same_y,
+                               log = vln_log) &
+            ggplot2::theme(axis.text.x = ggplot2::element_text(size = vln_x_size, angle = vln_x_angle, hjust = vln_x_hjust, vjust = vln_x_vjust),
+                           axis.text.y = ggplot2::element_text(size = vln_y_size)) & ggplot2::labs(x = NULL)
         }else{ # multiple genes
           p <- Seurat::VlnPlot(cds,
                                features = features_vlnplot$features_current,
@@ -1236,9 +1485,15 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
                                fill.by = vln_fill_by,
                                cols = vln_cols_arg,
                                pt.size = input$VlnPointSize,
-                               alpha = input$VlnPointAlpha) &
-            ggplot2::theme(axis.text.x = ggplot2::element_text(size = input$VlnXlabelSize),
-                           axis.text.y = ggplot2::element_text(size = input$VlnYlabelSize)) & ggplot2::labs(x = NULL)
+                               alpha = input$VlnPointAlpha,
+                               sort = vln_sort,
+                               adjust = vln_adjust,
+                               y.max = vln_y_max,
+                               same.y.lims = vln_same_y,
+                               log = vln_log,
+                               ncol = vln_ncol) &
+            ggplot2::theme(axis.text.x = ggplot2::element_text(size = vln_x_size, angle = vln_x_angle, hjust = vln_x_hjust, vjust = vln_x_vjust),
+                           axis.text.y = ggplot2::element_text(size = vln_y_size)) & ggplot2::labs(x = NULL)
         }
 
         # Fill colours: unsplit violins use the cluster-resolution colours;
@@ -1511,6 +1766,54 @@ num_or(session$clientData$output_vlnplot_width, 800) * num_or(input$VlnPlotHWRat
       if(!any(features_dotplot$features_current %in% rownames(cds[[dot_groups$assay]]))){
         p <- empty_plot
       }else{
+        # DotPlot options added to the UI.
+        dot_scale_expr <- if (is.null(input$DotScaleExpression)) TRUE else isTRUE(input$DotScaleExpression)
+        dot_col_min <- suppressWarnings(as.numeric(input$DotColMin))
+        if (length(dot_col_min) != 1L || is.na(dot_col_min) || !is.finite(dot_col_min)) {
+          dot_col_min <- -2.5
+        }
+        dot_col_max <- suppressWarnings(as.numeric(input$DotColMax))
+        if (length(dot_col_max) != 1L || is.na(dot_col_max) || !is.finite(dot_col_max)) {
+          dot_col_max <- 2.5
+        }
+        if (dot_col_min >= dot_col_max) {
+          dot_col_min <- -2.5
+          dot_col_max <- 2.5
+        }
+        dot_dot_min <- suppressWarnings(as.numeric(input$DotDotMin))
+        if (length(dot_dot_min) != 1L || is.na(dot_dot_min) ||
+            !is.finite(dot_dot_min) || dot_dot_min < 0) {
+          dot_dot_min <- 0
+        }
+        dot_dot_min <- min(dot_dot_min, 100) / 100
+        dot_scale_by <- if (identical(input$DotScaleBy, "size")) "size" else "radius"
+        dot_scale_min <- suppressWarnings(as.numeric(input$DotScaleMin))
+        if (length(dot_scale_min) != 1L || is.na(dot_scale_min) ||
+            !is.finite(dot_scale_min) || dot_scale_min < 0 || dot_scale_min > 100) {
+          dot_scale_min <- NA_real_
+        }
+        dot_scale_max <- suppressWarnings(as.numeric(input$DotScaleMax))
+        if (length(dot_scale_max) != 1L || is.na(dot_scale_max) ||
+            !is.finite(dot_scale_max) || dot_scale_max < 0 || dot_scale_max > 100) {
+          dot_scale_max <- NA_real_
+        }
+        if (!is.na(dot_scale_min) && !is.na(dot_scale_max) &&
+            dot_scale_max < dot_scale_min) {
+          dot_scale_min <- NA_real_
+          dot_scale_max <- NA_real_
+        }
+        dot_x_angle <- suppressWarnings(as.numeric(input$DotXTextAngle))
+        if (length(dot_x_angle) != 1L || is.na(dot_x_angle) ||
+            !dot_x_angle %in% c(0, 45, 90)) {
+          dot_x_angle <- if (isTRUE(input$DotRotateAxis)) 45 else 0
+        }
+        dot_x_hjust <- if (dot_x_angle == 0) 0.5 else 1
+        dot_x_vjust <- if (dot_x_angle == 0) 1 else if (dot_x_angle == 90) 0.5 else 1
+        dot_x_size <- input$DotXlabelSize
+        if (is.null(dot_x_size)) dot_x_size <- 14
+        dot_y_size <- input$DotYlabelSize
+        if (is.null(dot_y_size)) dot_y_size <- 10
+
         if (is.null(DotSplit.Revised())) {
           p <- Seurat::DotPlot(cds,
                                features = features_dotplot$features_current,
@@ -1518,7 +1821,14 @@ num_or(session$clientData$output_vlnplot_width, 800) * num_or(input$VlnPlotHWRat
                                split.by = DotSplit.Revised(),
                                cluster.idents = input$DotClusterIdents,
                                dot.scale = input$DotDotScale,
-                               cols = c(input$DotPlotLowestExprColor, input$DotPlotHighestExprColor))
+                               cols = c(input$DotPlotLowestExprColor, input$DotPlotHighestExprColor),
+                               col.min = dot_col_min,
+                               col.max = dot_col_max,
+                               dot.min = dot_dot_min,
+                               scale = dot_scale_expr,
+                               scale.by = dot_scale_by,
+                               scale.min = dot_scale_min,
+                               scale.max = dot_scale_max)
         }else{
           split.levels.length <- length(levels(cds@meta.data[,DotSplit.Revised()]))
           p <- Seurat::DotPlot(cds,
@@ -1528,12 +1838,18 @@ num_or(session$clientData$output_vlnplot_width, 800) * num_or(input$VlnPlotHWRat
                                split.by = DotSplit.Revised(),
                                cluster.idents = input$DotClusterIdents,
                                dot.scale = input$DotDotScale,
-                               cols = scales::hue_pal()(split.levels.length))
+                               cols = scales::hue_pal()(split.levels.length),
+                               col.min = dot_col_min,
+                               col.max = dot_col_max,
+                               dot.min = dot_dot_min,
+                               scale = dot_scale_expr,
+                               scale.by = dot_scale_by,
+                               scale.min = dot_scale_min,
+                               scale.max = dot_scale_max)
         }
-        p <- p & ggplot2::theme(axis.text.x = ggplot2::element_text(size = input$DotXlabelSize),
-                                axis.text.y = ggplot2::element_text(size = input$DotYlabelSize))
-        if (input$DotRotateAxis) { p <- p + Seurat::RotatedAxis() }
-        if (input$DotFlipCoordinate) { p <- p + ggplot2::coord_flip() }
+        p <- p & ggplot2::theme(axis.text.x = ggplot2::element_text(size = dot_x_size, angle = dot_x_angle, hjust = dot_x_hjust, vjust = dot_x_vjust),
+                                axis.text.y = ggplot2::element_text(size = dot_y_size))
+        if (isTRUE(input$DotFlipCoordinate)) { p <- p + ggplot2::coord_flip() }
       }
     }
     if (input$DotPlotMode) {
@@ -1675,17 +1991,56 @@ num_or(session$clientData$output_dotplot_width, 800) * num_or(input$DotPlotHWRat
         hm_map <- get_cluster_color_map(data, heatmap_groups$cluster)
         hm_group_colors <- if (is.null(hm_map)) NULL else
           complete_cluster_colors(hm_map, levels(Seurat::Idents(cds)))
+        # Heatmap display options added to the UI.
+        heatmap_disp_min <- suppressWarnings(as.numeric(input$HeatmapDispMin))
+        if (length(heatmap_disp_min) != 1L || is.na(heatmap_disp_min) ||
+            !is.finite(heatmap_disp_min)) {
+          heatmap_disp_min <- -2.5
+        }
+        heatmap_disp_max <- suppressWarnings(as.numeric(input$HeatmapDispMax))
+        if (length(heatmap_disp_max) != 1L || is.na(heatmap_disp_max) ||
+            !is.finite(heatmap_disp_max) || heatmap_disp_max <= heatmap_disp_min) {
+          heatmap_disp_max <- NULL
+        }
+        heatmap_show_group_bar <- if (is.null(input$HeatmapShowGroupBar)) {
+          TRUE
+        } else {
+          isTRUE(input$HeatmapShowGroupBar)
+        }
+        heatmap_show_cluster_label <- if (is.null(input$HeatmapShowClusterLabel)) {
+          TRUE
+        } else {
+          isTRUE(input$HeatmapShowClusterLabel)
+        }
+        heatmap_draw_lines <- if (is.null(input$HeatmapDrawLines)) {
+          TRUE
+        } else {
+          isTRUE(input$HeatmapDrawLines)
+        }
+        heatmap_lines_width <- suppressWarnings(as.integer(input$HeatmapLineWidth))
+        if (length(heatmap_lines_width) != 1L || is.na(heatmap_lines_width) ||
+            heatmap_lines_width < 1L) {
+          heatmap_lines_width <- 1L
+        }
+        heatmap_raster <- if (is.null(input$HeatmapRaster)) TRUE else isTRUE(input$HeatmapRaster)
+
         p <- Seurat::DoHeatmap(object = cds,
                                features = features_heatmap$features_current,
                                assay = heatmap_groups$assay,
                                slot = input$HeatmapSlot,
+                               disp.min = heatmap_disp_min,
+                               disp.max = heatmap_disp_max,
+                               label = heatmap_show_group_bar && heatmap_show_cluster_label,
+                               group.bar = heatmap_show_group_bar,
                                size = input$HeatmapTextSize,
                                hjust = input$HeatmapTextHjust,
                                vjust = input$HeatmapTextVjust,
                                angle = input$HeatmapTextRatateAngle,
+                               raster = heatmap_raster,
+                               draw.lines = heatmap_draw_lines,
                                group.colors = hm_group_colors,
                                group.bar.height = input$HeatmapGroupBarHeight,
-                               lines.width = input$HeatmapLineWidth) &
+                               lines.width = heatmap_lines_width) &
           ggplot2::theme(axis.text.y = ggplot2::element_text(size = input$HeatmapFeatureTextSize))
       }
     }
@@ -1812,15 +2167,44 @@ num_or(session$clientData$output_heatmap_width, 800) * num_or(input$HeatmapPlotH
           list(annoCol = TRUE,
                myanCol = complete_cluster_colors(ah_map, levels(Seurat::Idents(cds))))
         }
+        # Averaged heatmap display options added to the UI.
+        avg_range_min <- suppressWarnings(as.numeric(input$AveragedHeatmapRangeMin))
+        if (length(avg_range_min) != 1L || is.na(avg_range_min) ||
+            !is.finite(avg_range_min) || avg_range_min >= 0) {
+          avg_range_min <- -2
+        }
+        avg_range_max <- suppressWarnings(as.numeric(input$AveragedHeatmapRangeMax))
+        if (length(avg_range_max) != 1L || is.na(avg_range_max) ||
+            !is.finite(avg_range_max) || avg_range_max <= 0) {
+          avg_range_max <- 2
+        }
+        if (avg_range_min >= avg_range_max) {
+          avg_range_min <- -2
+          avg_range_max <- 2
+        }
+        avg_show_row_names <- if (is.null(input$AveragedHeatmapShowRowNames)) {
+          TRUE
+        } else {
+          isTRUE(input$AveragedHeatmapShowRowNames)
+        }
+        avg_border <- if (is.null(input$AveragedHeatmapBorder)) {
+          FALSE
+        } else {
+          isTRUE(input$AveragedHeatmapBorder)
+        }
+
         p <- suppressMessages(AverageHeatmap(object = cds,
                                              markerGene = features_heatmap_averaged$features_current,
                                              group.by = averaged_groups$cluster,
                                              feature.fontsize = input$AveragedHeatmapFeatureTextSize,
                                              cluster.fontsize = input$AveragedHeatmapClusterTextSize,
                                              assays = averaged_groups$assay,
+                                             htRange = c(avg_range_min, 0, avg_range_max),
                                              column_names_rot = input$AveragedHeatmapClusterTextRatateAngle,
                                              cluster_columns = input$AveragedHeatmapClusterClusters,
                                              cluster_rows = input$AveragedHeatmapClusterFeatures,
+                                             showRowNames = avg_show_row_names,
+                                             border = avg_border,
                                              annoCol = ah_anno$annoCol,
                                              myanCol = ah_anno$myanCol))
       }
@@ -2016,20 +2400,65 @@ num_or(session$clientData$output_averagedheatmap_width, 800) * num_or(input$Aver
         # too, and the hidden selector defaults to "feature", which would give
         # every cluster the same ridge colour.
         ridge_fill_by <- if (ridge_stack && identical(input$RidgeplotFillBy, "feature")) "feature" else "ident"
+
+        # Ridge plot options added to the UI.
+        ridge_sort <- if (identical(input$RidgeplotSort, "increasing") ||
+                          identical(input$RidgeplotSort, "decreasing")) {
+          input$RidgeplotSort
+        } else {
+          FALSE
+        }
+        ridge_log <- isTRUE(input$RidgeplotLog)
+        ridge_same_x <- isTRUE(input$RidgeplotSameXLims)
+        ridge_x_max <- suppressWarnings(as.numeric(input$RidgeplotXMax))
+        if (length(ridge_x_max) != 1L || is.na(ridge_x_max) ||
+            !is.finite(ridge_x_max) || ridge_x_max <= 0) {
+          ridge_x_max <- NULL
+        }
+        ridge_ncol <- suppressWarnings(as.integer(input$RidgeplotNumberOfColumns))
+        if (length(ridge_ncol) != 1L || is.na(ridge_ncol) || ridge_ncol < 1L) {
+          ridge_ncol <- 1L
+        }
+        # Seurat ignores sort, y.max and ncol in a stacked ridge layout; the UI
+        # hides/ignores stale values for those controls.
+        if (ridge_stack) {
+          ridge_sort <- FALSE
+          ridge_x_max <- NULL
+          ridge_ncol <- NULL
+        }
+        if (ridge_log) {
+          ridge_x_max <- NULL
+        }
+        ridge_title_size <- suppressWarnings(as.numeric(input$RidgeplotTitleSize))
+        if (length(ridge_title_size) != 1L || is.na(ridge_title_size) ||
+            !is.finite(ridge_title_size) || ridge_title_size < 0) {
+          ridge_title_size <- 14
+        }
+        ridge_x_size <- input$RidgeplotXlabelSize
+        if (is.null(ridge_x_size)) ridge_x_size <- 14
+        ridge_y_size <- input$RidgeplotYlabelSize
+        if (is.null(ridge_y_size)) ridge_y_size <- 10
+
         p <- Seurat::RidgePlot(object = cds,
                                features = features_ridgeplot$features_current,
                                assay = ridge_groups$assay,
                                layer = input$RidgeplotSlot,
-                               ncol = input$RidgeplotNumberOfColumns,
+                               ncol = ridge_ncol,
                                stack = ridge_stack,
-                               fill.by = ridge_fill_by
+                               fill.by = ridge_fill_by,
+                               sort = ridge_sort,
+                               y.max = ridge_x_max,
+                               same.y.lims = ridge_same_x,
+                               log = ridge_log
                                # not use group.by, use Idents(cds) <- input$RidgeplotClusterResolution
                                # because if only one level in existed in the Idents, will throw an error!
                                # group.by = input$RidgeplotClusterResolution
                                # idents = input$RidgeplotIdentsSelected
                                ) &
-          ggplot2::theme(axis.text.x = ggplot2::element_text(size = input$RidgeplotXlabelSize),
-                         axis.text.y = ggplot2::element_text(size = input$RidgeplotYlabelSize))
+          ggplot2::theme(axis.text.x = ggplot2::element_text(size = ridge_x_size),
+                         axis.text.y = ggplot2::element_text(size = ridge_y_size),
+                         plot.title = ggplot2::element_text(size = ridge_title_size, hjust = 0.5),
+                         strip.text.x = ggplot2::element_text(size = ridge_title_size, angle = -90))
         # Custom cluster colours apply whenever ridges are filled by cluster,
         # including single and non-stacked multi-feature plots.
         if (identical(ridge_fill_by, "ident")) {

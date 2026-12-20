@@ -2995,6 +2995,33 @@ save_cached_plot <- function(cache, key, file, dpi = getOption("SeuratExplorerPd
 }
 
 
+#' Compute the padded axis range for the minimal arrow-axis styles
+#'
+#' @description Starts from Seurat FeaturePlot's axis limits
+#'   (`c(floor(min), ceiling(max))` of the full embedding) and pads each side
+#'   by `pad` of the resulting span, mirroring ggplot2's default 5% expansion
+#'   used by Seurat DimPlot. The padded range is used for the arrow geometry
+#'   and for the panel scale limits so the arrows sit slightly outside the
+#'   plotted cells instead of touching the outermost points.
+#'
+#' @param x,y Numeric vectors with the full-embedding coordinates of all cells
+#'   (never a single split subset, so all panels share the same range).
+#' @param pad Fraction of the floored/ceiled span added on each side (0.05).
+#' @return For a single vector, a numeric vector of length 2; when both `x` and
+#'   `y` are given, a list with elements `x` and `y`.
+#' @noRd
+arrowAxisRange <- function(x, y = NULL, pad = 0.05) {
+  one <- function(v) {
+    r <- range(v, na.rm = TRUE)
+    if (!all(is.finite(r))) return(c(NA_real_, NA_real_))
+    r <- c(floor(r[1]), ceiling(r[2]))
+    span <- diff(r)
+    c(r[1] - pad * span, r[2] + pad * span)
+  }
+  if (is.null(y)) return(one(x))
+  list(x = one(x), y = one(y))
+}
+
 #' Add the minimal arrow-axis look to a DimPlot (plot style "arrows")
 #'
 #' @description
@@ -3019,6 +3046,16 @@ save_cached_plot <- function(cache, key, file, dpi = getOption("SeuratExplorerPd
 #' @param all_panels Logical; draw the arrows on every split panel instead
 #'   of only on the first one.
 #' @param strip_size Font size of the facet strip titles.
+#' @param x_range,y_range Optional numeric vectors of length 2 overriding the
+#'   x / y range used for the arrow geometry (defaults to the range of the
+#'   plotted data). Both arrow-axis styles pass the padded global range from
+#'   `arrowAxisRange()` (floor/ceil of the full embedding plus 5% of the span
+#'   on each side), computed from all cells so every split panel shares it.
+#' @param title_size Optional font size for a centred bold plot title. When
+#'   NULL the title is left untouched (DimPlot hides it in the arrows style;
+#'   FeaturePlot keeps the gene / split-level titles and passes a size).
+#' @param draw_arrows When FALSE only the theme (and title styling) is applied,
+#'   without the arrow layers (used for the non-first FeaturePlot panels).
 #' @return The `ggplot` object with the arrow-axis theme and layers added.
 #' @import ggplot2
 #' @noRd
@@ -3032,21 +3069,35 @@ dimPlotArrowAxes <- function(p,
                              text_size = 4,
                              show_labels = TRUE,
                              all_panels = FALSE,
-                             strip_size = 14) {
-  xr <- range(p$data[[1]], na.rm = TRUE)
-  yr <- range(p$data[[2]], na.rm = TRUE)
+                             strip_size = 14,
+                             x_range = NULL,
+                             y_range = NULL,
+                             title_size = NULL,
+                             draw_arrows = TRUE) {
+  xr <- if (is.null(x_range)) range(p$data[[1]], na.rm = TRUE) else x_range
+  yr <- if (is.null(y_range)) range(p$data[[2]], na.rm = TRUE) else y_range
   x_len <- diff(xr) * arrow_frac
   y_len <- diff(yr) * arrow_frac
 
-  p <- p + ggplot2::theme_void() +
-    ggplot2::theme(
-      strip.text = ggplot2::element_text(
-        face = "bold", size = strip_size,
-        margin = ggplot2::margin(b = 10)
-      ),
-      panel.spacing = grid::unit(1, "lines"),
-      plot.margin = ggplot2::margin(15, 15, 25, 25)
+  th_args <- list(
+    strip.text = ggplot2::element_text(
+      face = "bold", size = strip_size,
+      margin = ggplot2::margin(b = 10)
+    ),
+    panel.spacing = grid::unit(1, "lines"),
+    plot.margin = ggplot2::margin(15, 15, 25, 25)
+  )
+  if (!is.null(title_size)) {
+    th_args$plot.title <- ggplot2::element_text(
+      hjust = 0.5, face = "bold", size = title_size,
+      margin = ggplot2::margin(b = 8)
     )
+  }
+  p <- p + ggplot2::theme_void() + do.call(ggplot2::theme, th_args)
+
+  if (!isTRUE(draw_arrows)) {
+    return(p)
+  }
 
   # Degenerate embedding (all cells on one spot): keep the theme, skip arrows.
   if (!is.finite(x_len) || !is.finite(y_len) || x_len <= 0 || y_len <= 0) {

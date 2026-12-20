@@ -1,5 +1,114 @@
 # SeuratExplorer 0.1.13
 
+## Dot Plot, Heatmaps and Ridge Plot: regrouped settings and new controls
+
+* **Dot Plot**: *Cluster Settings* is folded into *Data Selection*; *Filter
+  Cells* stays as its own card. *Plot Options* is split into collapsible
+  **Layout & order**, **Dots & colour**, **Dot size**, **Axes & text** and
+  **Canvas** groups. New controls: **Scale expression** (passes `scale`),
+  **Colour scale minimum / maximum** (`col.min` / `col.max`), **Hide dots
+  below (% cells expressing)** (`dot.min`, converted to a fraction), **Scale
+  dot size by** (`scale.by`: radius / size), **Minimum / Maximum size clamp**
+  (`scale.min` / `scale.max`), and **X-axis text angle** (0 / 45 / 90 degrees,
+  replacing the old 45-degree-only rotate checkbox). Split-by and axis-text
+  hints are corrected; when Split by is active the colour pickers are hidden
+  with an explanatory note.
+* **Heatmap (cell level)**: *Cluster Settings* is folded into *Data
+  Selection*; *Plot Options* gains collapsible **Colour scale**, **Group bar &
+  separators**, **Cluster labels** (shown only while the group bar and cluster
+  labels are enabled), **Feature labels** and **Canvas** groups. New controls:
+  **Display minimum / maximum** (`disp.min` / `disp.max`), **Show group bar**
+  (`group.bar`), **Show cluster labels** (`label`), **Draw lines between
+  groups** (`draw.lines`) and **Rasterize heatmap** (`raster`). The old "Line
+  Width" control is relabelled **Group gap width (cells)** and hidden while
+  group lines are off.
+* **Averaged Heatmap**: *Cluster Settings* is folded into *Data Selection*;
+  *Plot Options* is split into **Ordering**, **Colour scale**, **Labels &
+  border** and **Canvas**. The swapped Cluster clusters / Cluster features
+  hints are fixed and the labels now say *(columns)* / *(rows)*. New controls:
+  **Z-score colour range minimum / maximum** (`htRange`), **Show feature
+  names** (`showRowNames`) and **Draw cell borders** (`border`).
+* **Ridge Plot**: *Cluster Settings* is folded into *Data Selection*; *Plot
+  Options* is split into **Layout**, **Expression axis**, **Axes & text**,
+  **Panels** (multi-gene) and **Canvas**. Number of columns is now shown only
+  for multiple non-stacked genes. New controls: **Cluster order**
+  (`sort`: metadata order / increasing / decreasing), **Log10 expression
+  axis** (`log`), **Expression axis maximum** (`y.max`), **Same expression-axis
+  limits** (`same.y.lims`) and **Panel title size** (`plot.title` and stacked
+  facet strip titles). X/Y axis size hints now describe axis text; stacked
+  plots ignore stale sort / maximum / column values.
+
+## Violin Plot: regrouped Plot Settings and new controls
+
+* The Violin Plot page now follows the DimPlot / FeaturePlot settings layout:
+  **Cluster Settings** is folded into **Data Selection** (genes, assay, slot,
+  grouping, clusters to show, split column), and **Plot Options** is split into
+  collapsible sub-groups: **Layout**, **Violin shape**, **Points**, **Y axis**,
+  **Axes & text**, **Legend**, **Panels** (multi-gene, non-stacked only) and
+  **Canvas**.
+* New controls (all using the existing single violin style):
+  **Cluster order** (metadata order / increasing / decreasing mean expression,
+  hidden while stacked), **Violin bandwidth (adjust)** (0.3-3, default 1),
+  **Same y-axis limits** (multi-gene), **Y-axis maximum** (blank = auto;
+  hidden while stacked or on a log scale), **Log10 expression axis**,
+  **X-axis text angle** (0 / 45 / 90 degrees, default 0), and **Panels per
+  row** for multi-gene non-stacked grids (Auto or 1-6 columns).
+* Label and tooltip fixes: *Split violin* (was *Split Plot*), the **Split by**
+  hint now describes splitting each cluster's violin (not facets), the
+  X/Y axis size controls are labelled as axis text sizes (cluster labels /
+  expression ticks), and **Point opacity** only appears while **Point size**
+  is greater than 0.
+
+## Minimal arrow axes: padded axis range (DimPlot + FeaturePlot)
+
+* The arrow-axis styles of both DimPlot and FeaturePlot now compute their
+  axis range like Seurat's own plots upscaled by a margin: the floor/ceil
+  range of the full embedding (Seurat FeaturePlot's `floor(min)` / `ceil(max)`
+  limits) is padded by 5% of its span on each side (the same 5% that ggplot2's
+  default expansion gives Seurat DimPlot). The arrows therefore start slightly
+  outside the plotted cells instead of touching the outermost points, and
+  split panels / genes still share one global range.
+* DimPlot's arrow style now also sets matching fixed panel limits (room for
+  the axis labels below / left of the arrow origin, plus a 2% top/right
+  margin, expand = 0) so the labels are never clipped once the arrows move
+  outward. The 5% padding is a fixed internal constant (no new UI control);
+  the standard styles are unchanged.
+
+## FeaturePlot: minimal arrow-axis style and regrouped Plot Options
+
+* New **Plot style** selector in the FeaturePlot *Plot Options* card:
+  **Standard axes** (the existing Seurat axes) or **Minimal arrow axes**
+  (theme_void + bottom-left arrow pair and reduction axis names, reusing the
+  DimPlot arrow helper). Gene / split-level titles are kept (centred, bold,
+  sized by **Panel title size**), unlike DimPlot where the automatic title is
+  hidden.
+* Arrow-style controls (collapsible **Arrow axes** sub-group, shown while
+  *Minimal arrow axes* is selected): **Arrow length (% of axis range)**
+  (38.2), **Arrow line width** (0.6), **Arrow head length (cm)** (0.3),
+  **Show axis labels**, **Axis label size** (4, only while *Show axis labels*
+  is ticked) and **Draw arrows on every panel**.
+* Layout in the arrow style: a single gene split by a metadata column is one
+  row of panels; several genes keep Seurat's default 2-4 column grid (2-6
+  genes: 2 columns, 7-9: 3, >9: 4); genes with split keep Seurat's by.col
+  grid (rows = genes, columns = split levels, split-level titles on the first
+  row, gene names on the right edge; with several genes split, the first panel
+  of every gene row carries the arrow axes, not just the very first panel).
+* Split FeaturePlots now show **one merged colorbar per gene** (patchwork
+  `guides = "collect"`) in BOTH styles, replacing Seurat's default hidden
+  legend for split plots. For several genes with split, each gene row is its
+  own nested patchwork with its colorbar collected inside the row, so every
+  gene's colorbar sits beside its own row (vertically centred on it) instead
+  of the collected guides stacking at the vertical centre of the whole grid;
+  split-level titles stay on the top row only.
+* FeaturePlot settings are regrouped like the DimPlot page: *Data Selection*
+  (gene list + hints, followed by the embedding, assay, slot, cluster
+  resolution and **Split by**, moved out of Display Options) and a merged
+  *Plot Options* card with collapsible **Arrow axes** (arrows style only),
+  **Points & labels** (point size, point opacity, show cluster label and -
+  only while ticked - label size), **Expression** (lowest / highest color and
+  min / max expression cutoff), **Panels** (panel title size, applies to both
+  styles) and **Canvas** (auto sizing). All input ids are unchanged.
+
 ## Single scrollbar on every page
 
 * `html` is now the only vertical scroll container: `body` and `.wrapper` are
