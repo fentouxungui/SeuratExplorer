@@ -150,14 +150,14 @@ param_hints <- function() {
     VlnClusterResolution = "Grouping shown along the x-axis.",
     VlnIdentsSelected = "Which levels of that grouping to include.",
     VlnSplitPlot = "Split each violin in two by the Split by variable (two-level variables only).",
-    VlnStackPlot = "Stack the violins of several genes in one panel.",
+    VlnStackPlot = "Stack the violins of several genes in one panel. Stacked violins do not show jittered cells.",
     VlnFlipPlot = "Swap the x and y axes.",
     VlnFillBy = "Color the stacked violins by gene or by cluster.",
     VlnSort = "Order the clusters on the x-axis by their mean expression of the plotted gene.",
     VlnAdjust = "Bandwidth adjustment for the violin density estimate; lower values show more detail, higher values are smoother.",
     VlnSameYLimits = "Use the same y-axis scale for every gene so their expression levels can be compared directly.",
     VlnYMax = "Upper limit of the y-axis; leave blank to use the data range. Ignored while the axis is on a log scale.",
-    VlnLog = "Plot the expression axis on a log10 scale (Seurat adds a pseudo-count of 1 before the log transform).",
+    VlnLog = "Usually leave this off for the data slot (already log-normalized): ticking it applies a second log10(x + 1) compression. Useful for very wide expression ranges or non-log-transformed layers such as counts. Note the axis labels show x + 1 (so 0 becomes 1), the violin shape is on the log scale, and Y-axis maximum is ignored while ticked.",
     VlnXTextAngle = "Rotation angle of the x-axis cluster labels. 45 degrees matches Seurat's default.",
     VlnPointSize = "Size of the jittered cells on each violin; 0 hides them.",
     VlnPointAlpha = "Opacity of the jittered cells.",
@@ -182,6 +182,8 @@ param_hints <- function() {
     DotScaleBy = "Scale dot size by radius or by area (size).",
     DotScaleMin = "Lower clamp for the percent-expressed dot-size scale, in percent. Leave blank for automatic.",
     DotScaleMax = "Upper clamp for the percent-expressed dot-size scale, in percent. Leave blank for automatic.",
+    DotShowLegend = "Show the Percent Expressed size legend and the Average Expression colour bar.",
+    DotLegendPos = "Where to place the legend(s): right (stacked vertically), or top / bottom (laid out horizontally).",
     DotPlotMode = "Let SeuratExplorer size the plot to the window.",
     HeatmapGeneSymbol = "One gene per line (or comma-separated).",
     HeatmapAssay = "Assay that supplies the expression values.",
@@ -200,6 +202,8 @@ param_hints <- function() {
     HeatmapGroupBarHeight = "Height of the group colour bar shown above the heatmap.",
     HeatmapLineWidth = "Width of the white separator gap between groups, measured in cells (Seurat's lines.width).",
     HeatmapRaster = "Use geom_raster (TRUE, faster) instead of geom_tile (FALSE, sharper vector cells in PDF exports).",
+    HeatmapShowLegend = "Show the Expression colour bar and the Identity group legend.",
+    HeatmapLegendPos = "Where to place the legends: right (stacked vertically), or top / bottom (laid out horizontally).",
     HeatmapFeatureTextSize = "Font size of the gene labels.",
     HeatmapPlotMode = "Let SeuratExplorer size the plot to the window.",
     AveragedHeatmapGeneSymbol = "One gene per line (or comma-separated).",
@@ -225,7 +229,7 @@ param_hints <- function() {
     RidgeplotStackPlot = "Overlay all genes as separate ridges per group.",
     RidgeplotFillBy = "Color the stacked ridges by gene or by cluster.",
     RidgeplotSort = "Order the clusters on the y-axis by their mean expression of the plotted gene.",
-    RidgeplotLog = "Plot the expression axis on a log10 scale (Seurat adds a pseudo-count of 1 before the log transform).",
+    RidgeplotLog = "Usually leave this off for the data slot (already log-normalized): ticking it applies a second log10(x + 1) compression. Useful for very wide expression ranges or non-log-transformed layers such as counts. Note the axis labels show x + 1 (so 0 becomes 1), the ridge shape is on the log scale, and the expression-axis maximum is ignored while ticked.",
     RidgeplotXMax = "Upper limit of the expression axis; leave blank to use the data range. Ignored while the axis is on a log scale or the plots are stacked.",
     RidgeplotSameXLims = "Use the same expression-axis scale for every gene so their distributions can be compared directly.",
     RidgeplotTitleSize = "Font size of the gene panel titles (also applies to the facet strip titles in stacked ridge plots).",
@@ -705,6 +709,11 @@ explorer_body_ui <- function(tab_list){
                                             ),
                                             conditionalPanel(
                                               condition = "output.Vlnplot_StackPlot",
+                                              p("Stacked violin plots do not draw jittered cells. Uncheck Stack Plot to use Point size and Point opacity.",
+                                                style = "font-size: 11px; color: #5C636A; margin: -4px 0 10px 0;")
+                                            ),
+                                            conditionalPanel(
+                                              condition = "output.Vlnplot_StackPlot",
                                               checkboxInput("VlnFlipPlot", label = "Flip axes", FALSE)
                                             ),
                                             conditionalPanel(
@@ -724,15 +733,18 @@ explorer_body_ui <- function(tab_list){
                                             "Violin shape",
                                             sliderInput("VlnAdjust", label = "Violin bandwidth (adjust):", min = 0.3, max = 3, value = 1, step = 0.1)
                                           ),
-                                          param_subgroup(
-                                            "Points",
-                                            sliderInput("VlnPointSize", label = "Point size:", min = 0, max = 4, value = 0),
-                                            conditionalPanel(
-                                              condition = "input.VlnPointSize > 0",
-                                              sliderInput("VlnPointAlpha", label = "Point opacity:", min = 0, max = 1, value = 1)
-                                            ),
-                                            p("Point size 0 hides the jittered cells.",
-                                              style = "font-size: 11px; color: #5C636A; margin: 6px 0 0 0;")
+                                          conditionalPanel(
+                                            condition = "input.VlnStackPlot != true",
+                                            param_subgroup(
+                                              "Points",
+                                              sliderInput("VlnPointSize", label = "Point size:", min = 0, max = 4, value = 0),
+                                              conditionalPanel(
+                                                condition = "input.VlnPointSize > 0",
+                                                sliderInput("VlnPointAlpha", label = "Point opacity:", min = 0, max = 1, value = 1)
+                                              ),
+                                              p("Point size 0 hides the jittered cells.",
+                                                style = "font-size: 11px; color: #5C636A; margin: 6px 0 0 0;")
+                                            )
                                           ),
                                           param_subgroup(
                                             "Y axis",
@@ -873,6 +885,21 @@ explorer_body_ui <- function(tab_list){
                                             sliderInput("DotYlabelSize", label = "Y-axis text size (cluster labels):", min = 0, max = 20, value = 10)
                                           ),
                                           param_subgroup(
+                                            "Legend",
+                                            checkboxInput("DotShowLegend", label = "Show legend", TRUE),
+                                            conditionalPanel(
+                                              condition = "input.DotShowLegend == true",
+                                              selectInput("DotLegendPos", label = "Legend position:",
+                                                          choices = c("Right" = "right", "Top" = "top", "Bottom" = "bottom"),
+                                                          selected = "right")
+                                            ),
+                                            conditionalPanel(
+                                              condition = "!output.DotPlot_Split_isNone",
+                                              p("Split by is set: only the Percent Expressed size legend is shown.",
+                                                style = "font-size: 11px; color: #92400E; margin: 6px 0 0 0;")
+                                            )
+                                          ),
+                                          param_subgroup(
                                             "Canvas",
                                             checkboxInput("DotPlotMode", label = "Automatically adjust plotting area", TRUE),
                                             uiOutput("dotplot_size_ui")
@@ -949,6 +976,16 @@ explorer_body_ui <- function(tab_list){
                                           param_subgroup(
                                             "Feature labels",
                                             sliderInput("HeatmapFeatureTextSize", label = "Feature label size:", min = 0, max = 20, value = 10)
+                                          ),
+                                          param_subgroup(
+                                            "Legend",
+                                            checkboxInput("HeatmapShowLegend", label = "Show legend", TRUE),
+                                            conditionalPanel(
+                                              condition = "input.HeatmapShowLegend == true",
+                                              selectInput("HeatmapLegendPos", label = "Legend position:",
+                                                          choices = c("Right" = "right", "Top" = "top", "Bottom" = "bottom"),
+                                                          selected = "right")
+                                            )
                                           ),
                                           param_subgroup(
                                             "Canvas",
@@ -2518,7 +2555,10 @@ explorer_body_ui <- function(tab_list){
                                        class = "box-body",
                                        style = "padding: 20px;",
                                        withSpinner(uiOutput("FeaturesDataframeAssays.UI"), proxy.height = "10px"),
-                                       withSpinner(DT::dataTableOutput('dataset_features'))
+                                       div(
+                                         class = "se-dt-wrap",
+                                         withSpinner(DT::dataTableOutput('dataset_features'))
+                                       )
                                      )
                                    )
                                  )
@@ -2548,10 +2588,7 @@ explorer_body_ui <- function(tab_list){
                                        class = "box-body",
                                        style = "padding: 20px;",
                                        withSpinner(tagList(
-                                         div(style = "margin-bottom: 15px; text-align: right;",
-                                           downloadButton("download_meta_data", "Download", icon = shiny::icon("file-arrow-down"),
-                                                         class = "btn-default btn-action")
-                                         ),
+                                         downloadButton("download_meta_data", "Download", class = "meta-download-btn"),
                                          DT::dataTableOutput('dataset_meta')
                                        ))
                                      )
@@ -2747,6 +2784,24 @@ explorer_global_css <- function() {
             overflow-y: visible;
           }
 
+          /* Bootstrap's modal scrollbar compensation assumes body owns the
+             vertical scrollbar: it compares document.body.clientWidth with
+             window.innerWidth and, when the modal opens, writes an inline
+             padding-right (the scrollbar width) on body and fixed navbars.
+             Here the permanent scrollbar belongs to html (overflow-y: scroll +
+             scrollbar-gutter: stable) and does not disappear when a modal
+             opens, so that compensation only shifts the page left and leaves
+             an empty gutter next to the real scrollbar that looks like a
+             second scrollbar slot. Neutralise it while a modal is open. */
+          html body.modal-open {
+            padding-right: 0 !important;
+          }
+
+          html body.modal-open .navbar-fixed-top,
+          html body.modal-open .navbar-fixed-bottom {
+            padding-right: 0 !important;
+          }
+
           /* Sidebar menu: compact spacing */
           .sidebar-menu .treeview-menu li a {
             white-space: nowrap;
@@ -2845,6 +2900,57 @@ explorer_global_css <- function() {
           .se-dt-wrap table.dataTable td {
             white-space: normal;
             overflow-wrap: break-word;
+          }
+
+          /* Cell Metadata toolbar: the Shiny Download button is moved into
+             the DataTables button bar next to the built-in Copy button.
+             Lay the two out in one flex row with a small gap and restyle the
+             download link to match the DataTables .dt-button look instead of
+             the larger Bootstrap/app action-button style. */
+          #dataset_meta div.dt-buttons {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+          }
+
+          #dataset_meta div.dt-buttons > .dt-button {
+            margin: 0 !important;
+          }
+
+          #download_meta_data.meta-download-btn {
+            display: inline-block !important;
+            box-sizing: border-box !important;
+            margin: 0 !important;
+            padding: 0.5em 1em !important;
+            border: 1px solid rgba(0, 0, 0, 0.3) !important;
+            border-radius: 2px !important;
+            background-color: rgba(0, 0, 0, 0.1) !important;
+            background-image: linear-gradient(to bottom, rgba(230, 230, 230, 0.1) 0%, rgba(0, 0, 0, 0.1) 100%) !important;
+            color: inherit !important;
+            font-family: inherit !important;
+            font-size: 0.88em !important;
+            font-weight: 400 !important;
+            line-height: 1.6em !important;
+            white-space: nowrap;
+            text-decoration: none !important;
+            box-shadow: none !important;
+            cursor: pointer;
+          }
+
+          #download_meta_data.meta-download-btn:hover,
+          #download_meta_data.meta-download-btn:focus,
+          #download_meta_data.meta-download-btn:active {
+            border-color: #666 !important;
+            background-color: rgba(0, 0, 0, 0.1) !important;
+            background-image: linear-gradient(to bottom, rgba(153, 153, 153, 0.1) 0%, rgba(0, 0, 0, 0.1) 100%) !important;
+            color: inherit !important;
+            text-decoration: none !important;
+            box-shadow: none !important;
+          }
+
+          #download_meta_data.meta-download-btn:focus {
+            outline: 2px solid rgb(53, 132, 228) !important;
+            outline-offset: 0 !important;
           }
 
           /* One result card holds the three analyses as tabs. */
@@ -3093,6 +3199,175 @@ explorer_global_css <- function() {
           .skin-blue .main-header .logo,
           .skin-blue .main-header .logo:hover {
             background-color: #256b8e !important;
+          }
+
+          /* Current-dataset summary in the top-right header: centre it
+             vertically in the 50px header regardless of the surrounding
+             navbar link padding, and keep it on one line with an ellipsis
+             when the viewport is narrow. */
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-header-status {
+            display: flex;
+            align-items: center;
+            height: 50px;
+            max-width: 42vw;
+            padding: 0 12px 0 4px;
+          }
+
+          .main-header .se-header-status > #header_status {
+            display: flex;
+            align-items: center;
+            min-width: 0;
+            max-width: 100%;
+          }
+
+          .main-header .se-header-status-text {
+            display: block;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: #eaf2f8;
+            font-size: 12px;
+            line-height: 1.2;
+          }
+
+          .main-header .se-header-status-text.is-empty {
+            color: #dfe6ec;
+          }
+
+          /* GitHub repositories dropdown (custom header menu): no AdminLTE
+             header row or notification badge, a narrower light-blue panel,
+             and pill-shaped link rows with hover/focus feedback. */
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu {
+            position: relative;
+          }
+
+          .main-header .se-github-menu > .dropdown-toggle {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 50px;
+            padding: 0 15px;
+            color: #ffffff;
+            transition: background-color 0.15s ease, color 0.15s ease;
+          }
+
+          .main-header .se-github-menu > .dropdown-toggle:hover,
+          .main-header .se-github-menu.open > .dropdown-toggle {
+            background-color: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+            text-decoration: none;
+          }
+
+          .main-header .se-github-menu > .dropdown-toggle:focus-visible {
+            outline: 2px solid rgba(255, 255, 255, 0.85);
+            outline-offset: -2px;
+            background-color: rgba(255, 255, 255, 0.14);
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu > .dropdown-menu {
+            position: absolute;
+            top: 100%;
+            right: 0;
+            left: auto;
+            width: 215px;
+            min-width: 195px;
+            max-width: min(230px, calc(100vw - 24px));
+            margin: 2px 0 0 0;
+            padding: 6px;
+            background-color: #EAF4FB;
+            border: 1px solid #B9D6E8;
+            border-radius: 6px;
+            box-shadow: 0 6px 16px rgba(37, 107, 142, 0.18);
+            overflow: visible;
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu > .dropdown-menu::before {
+            content: '';
+            position: absolute;
+            top: -6px;
+            right: 19px;
+            width: 10px;
+            height: 10px;
+            background-color: #EAF4FB;
+            border-left: 1px solid #B9D6E8;
+            border-top: 1px solid #B9D6E8;
+            transform: rotate(45deg);
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu > .dropdown-menu > li {
+            margin: 0;
+            padding: 0;
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu .menu {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            max-height: none;
+            overflow: visible;
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu .menu > li {
+            margin: 0;
+            padding: 0;
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu .menu > li + li {
+            margin-top: 2px;
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu .menu > li > a.se-github-link {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 9px 10px;
+            border-radius: 4px;
+            color: #1F3A4D;
+            font-size: 13px;
+            line-height: 1.4;
+            text-decoration: none;
+            white-space: nowrap;
+            transition: background-color 0.15s ease, color 0.15s ease;
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu .menu > li > a.se-github-link:hover,
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu .menu > li > a.se-github-link:focus {
+            background-color: #D4E9F5;
+            color: #12384B;
+            text-decoration: none;
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu .menu > li > a.se-github-link:focus-visible {
+            outline: 2px solid #1D4ED8;
+            outline-offset: -2px;
+          }
+
+          .main-header .se-github-menu .se-github-item-icon {
+            flex: 0 0 15px;
+            width: 15px;
+            text-align: center;
+            color: #256b8e;
+            font-size: 14px;
+          }
+
+          .main-header .se-github-menu .se-github-item-label {
+            flex: 1 1 auto;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+
+          .main-header .se-github-menu .se-github-external-icon {
+            flex: 0 0 auto;
+            margin-left: 4px;
+            color: #256b8e;
+            font-size: 10px;
+            opacity: 0.8;
+          }
+
+          .main-header .se-github-menu .menu > li > a.se-github-link:hover .se-github-external-icon {
+            opacity: 1;
           }
 
           .sidebar-menu .treeview-menu > li > a {
@@ -4097,24 +4372,6 @@ explorer_global_scripts <- function() {
             }).observe(document.body, { childList: true, subtree: true });
           })();
         ", param_hints_js(param_hints()), param_option_hints_js(param_option_hints())))),
-        # Hide the notification count bubble in the header. Anchored on
-        # .main-header instead of an exact DOM path: the old selector threw a
-        # TypeError as soon as the header markup changed, and the count badge
-        # is the only .label that sits directly under a dropdown toggle.
-        tags$script(HTML("
-          (function() {
-            function hideHeaderBadges() {
-              var header = document.querySelector('.main-header');
-              if (!header) return;
-              header.querySelectorAll('.dropdown-toggle > .label').forEach(function(el) {
-                el.style.visibility = 'hidden';
-              });
-            }
-            hideHeaderBadges();
-            document.addEventListener('DOMContentLoaded', hideHeaderBadges);
-            if (window.jQuery) { jQuery(document).on('shiny:connected', hideHeaderBadges); }
-          })();
-        ")),
         tags$script(HTML("
           (function() {
             var lastWidth = null;
@@ -4322,6 +4579,115 @@ explorer_global_head <- function() {
   )
 }
 
+#' Header dataset-status item for shinydashboard
+#'
+#' Returns the top-level `<li>` item that hosts the current-dataset summary
+#' (`uiOutput("header_status")`) in the dashboard header. Shared by
+#' SeuratExplorer and SeuratExplorerServer so both packages render the same
+#' header markup and pick up the `.se-header-status` styles from
+#' `explorer_global_css()`.
+#'
+#' @return A `shiny.tag` `<li>` element accepted by
+#'   `shinydashboard::dashboardHeader()`.
+#' @export
+explorer_header_status_item <- function() {
+  tags$li(class = "dropdown se-header-status", uiOutput("header_status"))
+}
+
+#' Header dataset-status text
+#'
+#' Builds the compact one-line dataset summary shown by the `header_status`
+#' output: project/sample name, cell and feature counts, default assay and the
+#' current-session modification counter. When `label` is `NULL` or empty the
+#' "No dataset loaded" placeholder is returned instead. The span carries the
+#' shared `.se-header-status-text` classes and a `title` attribute with the
+#' full summary for hover when the text is truncated on narrow windows.
+#'
+#' @param label Character scalar with the sample/project label, or `NULL`/empty
+#'   for the empty state.
+#' @param cells,features Numeric cell and feature counts (used when `label` is
+#'   supplied).
+#' @param assay Character scalar with the default assay name.
+#' @param modified Modification counter for the current session.
+#' @return A `shiny.tag` `<span>` element.
+#' @export
+explorer_header_status_ui <- function(label = NULL, cells = 0, features = 0,
+                                      assay = "-", modified = 0L) {
+  if (is.null(label) || length(label) != 1L || is.na(label) || !nzchar(label)) {
+    return(tags$span(class = "se-header-status-text is-empty",
+                     title = "No dataset loaded",
+                     "No dataset loaded"))
+  }
+  if (length(assay) != 1L || is.na(assay) || !nzchar(assay)) assay <- "-"
+  if (is.null(modified) || length(modified) != 1L || is.na(modified)) {
+    modified <- 0L
+  }
+  status_text <- paste0(label, " \u00b7 ",
+                        format(cells, big.mark = ","), " cells \u00b7 ",
+                        format(features, big.mark = ","), " features \u00b7 ",
+                        "assay ", assay, " \u00b7 modified ", modified)
+  tags$span(
+    class = "se-header-status-text",
+    title = status_text,
+    tags$b(label), " \u00b7 ",
+    format(cells, big.mark = ","), " cells \u00b7 ",
+    format(features, big.mark = ","), " features \u00b7 ",
+    "assay ", tags$b(assay),
+    " \u00b7 modified ", tags$b(modified)
+  )
+}
+
+#' Shared GitHub repositories menu for the dashboard header
+#'
+#' Returns the custom `<li class="dropdown se-github-menu">` item with links to
+#' the SeuratExplorer and SeuratExplorerServer repositories. Used by both
+#' SeuratExplorer and SeuratExplorerServer so the dropdown markup and the
+#' `.se-github-menu` styles in `explorer_global_css()` cannot drift apart
+#' between the two packages.
+#'
+#' @return A `shiny.tag` `<li>` element accepted by
+#'   `shinydashboard::dashboardHeader()`.
+#' @export
+explorer_github_menu_ui <- function() {
+  repo_item <- function(text, href) {
+    tags$li(
+      tags$a(
+        href = href,
+        target = "_blank",
+        rel = "noopener noreferrer",
+        class = "se-github-link",
+        shiny::icon("github", class = "se-github-item-icon"),
+        tags$span(class = "se-github-item-label", text),
+        shiny::icon("arrow-up-right-from-square", class = "se-github-external-icon")
+      )
+    )
+  }
+  tags$li(
+    class = "dropdown se-github-menu",
+    tags$a(
+      href = "#",
+      class = "dropdown-toggle",
+      `data-toggle` = "dropdown",
+      `aria-haspopup` = "true",
+      `aria-expanded` = "false",
+      `aria-label` = "GitHub repositories",
+      title = "GitHub repositories",
+      shiny::icon("github")
+    ),
+    tags$ul(
+      class = "dropdown-menu",
+      `aria-label` = "GitHub repositories",
+      tags$li(
+        tags$ul(
+          class = "menu",
+          repo_item("Seurat Explorer", "https://github.com/fentouxungui/SeuratExplorer"),
+          repo_item("Seurat Explorer Server", "https://github.com/fentouxungui/SeuratExplorerServer")
+        )
+      )
+    )
+  )
+}
+
 #' UI
 #' @import shiny shinydashboard shinyWidgets
 #' @export
@@ -4330,20 +4696,10 @@ explorer_global_head <- function() {
 #' ui()
 #'
 ui <-  function(){
-  # shinydashboard::notificationItem: the default function can not open link
-  # to make a new function: refer to: https://forum.posit.co/t/shinydashboard-notification-item-with-link-in-new-tab/37580/2
-  notificationItemWithAttr <- function(text, icon = shiny::icon("warning"), status = "success", href = NULL, ...) {
-    if (is.null(href)){href <- "#"}
-    icon <- shiny::tagAppendAttributes(icon, class = paste0("text-",status))
-    shiny::tags$li(a(href = href, icon, text, ...))
-  }
-
   # Header ----
   header <- shinydashboard::dashboardHeader(title = p(strong(em("Seurat Explorer"))),
-                           tags$li(class = "dropdown", uiOutput("header_status")),
-                           shinydashboard::dropdownMenu(type = "notifications", icon = shiny::icon("github"), headerText = "R packages on Github:",
-                                        notificationItemWithAttr(icon = shiny::icon("github"), status = "info", text = "Seurat Explorer", href = "https://github.com/fentouxungui/SeuratExplorer", target = "_blank"),
-                                        notificationItemWithAttr(icon = shiny::icon("github"), status = "info", text = "Seurat Explorer Server", href = "https://github.com/fentouxungui/SeuratExplorerServer", target = "_blank")))
+                           explorer_header_status_item(),
+                           explorer_github_menu_ui())
 
   # Sidebar ----
   sidebar <- shinydashboard::dashboardSidebar(

@@ -69,7 +69,8 @@ You can deploy this app on a Shiny Server, which allows users to visualize their
 - **Multi-Assay Support**: Works with scRNA-seq, scATAC-seq, spatial, and multi-omics data
 - **Flexible Analysis**: Find cluster markers, conserved markers, two-group DEGs (with optional covariates) and sample-level (pseudobulk) DEGs, explore correlations, and summarize features interactively
 - **Interactive Annotation**: Rename clusters, define gene-expression-based clusters, combine cluster annotations, and compute module scores (``AddModuleScore`` or ``AUCell``) — all from the browser
-- **Dataset Status in the Header**: Project name, cell and feature counts, default assay, and how many times the object has been modified in the current session
+- **Dataset Status in the Header**: Project name, cell and feature counts, default assay, and how many times the object has been modified in the current session, vertically centred with a full-text hover title
+- **Polished, Responsive UI**: Collapsible Data Selection / Plot Options groups with hover explanations, single page scrollbar, stable auto-sized plots while recalculating, and a compact light-blue GitHub menu linking to the SeuratExplorer repositories
 - **Publication-Ready Plots**: Download vector PDF figures sized to match the plot on screen
 - **Progress and Cancel**: Long-running analyses such as cluster markers, conserved markers, sample-level DEGs, top genes and top correlations show a progress bar and can be cancelled at a safe point
 - **Batch Processing**: Analyze multiple genes/clusters simultaneously
@@ -203,7 +204,11 @@ Different visualization features support different assay slots:
 
 - Includes a **Download and Run a demo data** button: the demo dataset (~74 MB) is downloaded once, cached locally, and then loaded automatically on later runs
 
-- Once a dataset is loaded, the dashboard header shows its project name, cell and feature counts, default assay, and how many times the object has been modified in the current session
+- Once a dataset is loaded, the dashboard header shows its project name, cell and feature counts, default assay, and how many times the object has been modified in the current session. The summary is vertically centred; when the window is narrow it is truncated with an ellipsis and the full text appears on hover
+
+- The GitHub icon at the top right opens a compact light-blue menu with links to the SeuratExplorer and SeuratExplorerServer repositories
+
+- Opening dialogs and progress modals no longer shifts the page or flashes a second scrollbar slot: the permanent vertical scrollbar belongs to the document and Bootstrap's modal scrollbar compensation is disabled
 
 ```{r echo = FALSE, message=FALSE, warning=FALSE}
 if(for_github){
@@ -215,23 +220,19 @@ if(for_github){
 
 ### Dimensional Reduction Plot
 
-- Supports selection of **dimensionality reduction methods** (UMAP, t-SNE, PCA, etc.)
+- Supports selection of **dimensionality reduction methods** (UMAP, t-SNE, PCA, etc.), **cluster resolutions**, **split** plots and highlighting selected clusters in **Data Selection**
 
-- Supports selection of **cluster resolutions**
+- **Plot style**: **Standard axes** (the default Seurat axes) or **Minimal arrow axes** — a clean `theme_void()` panel with two bottom-left arrows and the reduction axis names (e.g. `UMAP 1` / `UMAP 2`), drawn from the floor/ceil embedding range padded by 5% on each side so the arrows sit slightly outside the cells; split panels are placed in a single row and only the first panel gets arrows unless **Draw arrows on every panel** is ticked
 
-- Supports **split** plots
+- Arrow style controls: **Arrow length (% of axis range)** (default `38.2`), **Arrow line width**, **Arrow head length (cm)**, **Show axis labels**, **Axis label size** and **Draw arrows on every panel**
 
-- Supports highlighting selected clusters
+- Supports adjusting point size and **Point opacity**, displaying **cluster labels** with adjustable **label size**, **Boxed labels**, **Repel labels**, and split-panel title size
 
-- Supports adjusting the height/width ratio of the plot
+- Supports **Show legend** and **Legend position** (right / top / bottom)
 
-- Supports displaying **cluster labels**
+- Supports adjusting the height/width ratio of the plot and downloading plots in PDF format (WYSIWYG)
 
-- Supports adjusting label size
-
-- Supports adjusting point size
-
-- Supports downloading plots in PDF format (WYSIWYG)
+- Settings are grouped into **Data Selection** and collapsible **Plot Options** sub-groups (**Arrow axes**, **Points & labels**, **Highlight**, **Panels**, **Legend**, **Canvas**), with hover explanations on every parameter label
 
 **Example plots:**
 
@@ -249,25 +250,17 @@ if(for_github){
 
 ### Feature Plot
 
-- Supports simultaneous display of multiple genes (gene names are case-insensitive). Tip: Paste multiple gene names directly from Excel
+- Supports simultaneous display of multiple genes (gene names are case-insensitive; paste multiple gene names directly from Excel), selection of dimensionality reduction, assay/slot, cluster resolution and **split** column in **Data Selection**
 
-- Supports selection of **dimensionality reduction methods**
+- **Plot style**: **Standard axes** or **Minimal arrow axes** (reusing the DimPlot arrow panel); gene and split-level titles are kept and sized with **Panel title size**, and the arrow geometry uses the 5% padded embedding range
 
-- Supports **split** plots
+- Arrow style controls: **Arrow length (% of axis range)**, **Arrow line width**, **Arrow head length (cm)**, **Show axis labels**, **Axis label size** and **Draw arrows on every panel**; in multi-gene split arrow plots the first panel of every gene row carries the arrow axes
 
-- Supports customizing colors for lowest and highest expression levels
+- Split FeaturePlots show **one merged colorbar per gene** in both styles; with several split genes, each gene row gets its own colorbar beside that row
 
-- Supports setting minimum/maximum expression cutoff (percentile) to trim outliers
+- Supports customizing colors for lowest and highest expression levels, setting minimum/maximum expression cutoffs (percentile) to trim outliers, showing cluster labels and label size, adjusting point size and opacity, and choosing the height/width ratio; WYSIWYG PDF download
 
-- Supports showing cluster labels and adjusting label size
-
-- Supports adjusting point transparency (alpha)
-
-- Supports adjusting the height/width ratio of the plot
-
-- Supports adjusting point size
-
-- Supports downloading plots in PDF format (WYSIWYG)
+- Collapsible **Plot Options** sub-groups: **Arrow axes**, **Points & labels**, **Expression**, **Panels** (panel title size in both styles) and **Canvas**
 
 - Supports switching between assays containing any of the following slots: `counts`, `data`, `scale.data`
 
@@ -286,23 +279,19 @@ if(for_github){
 
 ### Violin Plot
 
-- Supports simultaneous display of multiple genes (gene names are case-insensitive). Tip: Paste multiple gene names directly from Excel
+- Supports simultaneous display of multiple genes (gene names are case-insensitive; paste multiple gene names directly from Excel), cluster resolution, clusters to show, split column, assay and slot (`counts`, `data`, `scale.data`) in **Data Selection**
 
-- Supports selection of **cluster resolutions**
+- Supports **split violins** (two-level split columns only), **stacking** and **flipping** layouts, and color mapping for stacked plots; colors follow **Cluster Colors**
 
-- Supports **split** plots
+- Supports adjusting point size and opacity (the **Points** sub-group is hidden while **Stack Plot** is ticked because stacked violins do not draw jittered cells), X/Y axis text sizes and **X-axis text angle** (0° / 45° / 90°)
 
-- Supports **stacking** and **flipping** plots, with color mapping selection
+- Plot controls: **Cluster order** (metadata order / increasing / decreasing mean expression), **Violin bandwidth (adjust)** (0.3–3), **Same y-axis limits** for multi-gene plots, **Y-axis maximum**, **Log10 expression axis** and **Panels per row** (Auto or 1–6 columns) for non-stacked multi-gene grids
 
-- Supports adjusting point size and transparency
+- **Log10 expression axis** uses Seurat's `+1` pseudo-count and is usually not needed for the already log-normalized `data` layer; it also works in the stacked + flipped layout (where the log scale is applied to the expression axis)
 
-- Supports adjusting font sizes on x and y axes
+- Legend controls (**Show legend**, **Legend columns**), automatic height/width ratio and WYSIWYG PDF download
 
-- Supports adjusting the height/width ratio of the plot
-
-- Supports downloading plots in PDF format (WYSIWYG)
-
-- Supports switching between assays containing any of the following slots: `counts`, `data`, `scale.data`
+- Plot settings are grouped into **Data Selection** and collapsible **Plot Options** sub-groups: **Layout**, **Violin shape**, **Points**, **Y axis**, **Axes & text**, **Legend**, **Panels** and **Canvas**
 
 **Example plots:**
 
@@ -328,23 +317,17 @@ if (for_github){
 
 ### Dot Plot
 
-- Supports simultaneous display of multiple genes (gene names are case-insensitive). Tip: Paste multiple gene names directly from Excel
+- Supports simultaneous display of multiple genes (gene names are case-insensitive; paste multiple gene names directly from Excel), cluster resolution and clusters to show, split column and assay (`data` layer) in **Data Selection**; optional cell filtering is kept in its own **Filter Cells** card
 
-- Supports selection of **cluster resolutions** and subsetting clusters
+- **Dots & colour**: **Scale expression** (z-score-like scaling across groups), **Colour scale minimum / maximum**, **Hide dots below (% cells expressing)**, and lowest/highest expression colors; when **Split by** is active, dots are coloured by split level, colour pickers are hidden and only the Percent Expressed size legend is shown
 
-- Supports **split** plots
+- **Dot size**: **Dot scale**, **Scale dot size by** (radius / size), and **Minimum / Maximum size clamp** (percent expressed)
 
-- Supports clustering clusters
+- **Layout & order**: **Flip axes** and **Cluster x-axis groups** (hierarchical ordering); **Axes & text**: **X-axis text angle** (0° / 45° / 90°) and X/Y axis text sizes
 
-- Supports rotating axes and flipping coordinates
+- **Legend**: **Show legend** and **Legend position** (right / top / bottom); at top/bottom the Percent Expressed size legend (single row) and the horizontal Average Expression colour bar are laid out side by side and centered
 
-- Supports adjusting point size and transparency
-
-- Supports adjusting font sizes on x and y axes
-
-- Supports adjusting the height/width ratio of the plot
-
-- Supports downloading plots in PDF format (WYSIWYG)
+- Collapsible **Plot Options** sub-groups: **Layout & order**, **Dots & colour**, **Dot size**, **Axes & text**, **Legend** and **Canvas**; automatic height/width ratio and WYSIWYG PDF download
 
 - Supports switching between assays containing the `data` slot
 
@@ -364,23 +347,19 @@ if (for_github) {
 
 ### Heatmap for cell level expression
 
-- Supports simultaneous display of multiple genes (gene names are case-insensitive). Tip: Paste multiple gene names directly from Excel
+- Supports simultaneous display of multiple genes (gene names are case-insensitive; paste multiple gene names directly from Excel), assay/slot (`data` or `scale.data`), cluster resolution and clusters to show in **Data Selection**
 
-- Supports selection of **cluster resolutions** and reordering clusters
+- **Colour scale**: **Display minimum / maximum** limits for clipping the colour gradient (maximum blank = Seurat default)
 
-- Supports adjusting font size, horizontal/vertical justification and rotation angle of cluster labels
+- **Group bar & separators**: **Show group bar**, **Cluster group bar height**, **Show cluster labels**, **Draw lines between groups**, and **Group gap width (cells)** (hidden while group lines are off); cluster label size, horizontal/vertical adjustment and rotation angle
 
-- Supports adjusting the height of group bars
+- **Legend**: **Show legend** and **Legend position** (right / top / bottom); at top/bottom the Identity legend (one row) and the horizontal Expression colour bar are laid out side by side and centered
 
-- Supports adjusting the line width of group bars
-
-- Supports adjusting the font size of gene names
+- **Feature labels** size, **Rasterize heatmap** (turn off for sharper vector cells in PDF exports) and **Canvas** automatic height/width ratio; WYSIWYG PDF download
 
 - Group bar colours follow the palette defined in **Cluster Colors** (the expression gradient is unchanged)
 
-- Supports adjusting the height/width ratio of the plot
-
-- Supports downloading plots in PDF format (WYSIWYG)
+- Collapsible **Plot Options** sub-groups: **Colour scale**, **Group bar & separators**, **Cluster labels**, **Feature labels**, **Legend** and **Canvas**
 
 - Supports switching between assays containing the `data` or `scale.data` slots
 
@@ -396,19 +375,19 @@ if (for_github) {
 
 ### Heatmap for group averaged expression
 
-- Supports simultaneous display of multiple genes (gene names are case-insensitive). Tip: Paste multiple gene names directly from Excel
+- Supports simultaneous display of multiple genes (gene names are case-insensitive; paste multiple gene names directly from Excel), assay (`data` layer), cluster resolution and clusters to show in **Data Selection**
 
-- Supports selection of **cluster resolutions** and reordering clusters
+- **Ordering**: **Cluster clusters (columns)** and **Cluster features (rows)** by hierarchical clustering
 
-- Supports adjusting font size and rotation angle of cluster labels
+- **Colour scale**: **Z-score colour range minimum / maximum** (default `-2` to `2`)
 
-- Supports clustering clusters (columns) and clustering features (rows)
+- **Labels & border**: cluster text size and rotation angle, feature text size, **Show feature names** and **Draw cell borders**
 
-- Supports adjusting the font size of gene names
+- Supports automatic height/width ratio and WYSIWYG PDF download
 
-- Supports adjusting the height/width ratio of the plot
+- Column annotation bar colours follow **Cluster Colors**
 
-- Supports downloading plots in PDF format (WYSIWYG)
+- Collapsible **Plot Options** sub-groups: **Ordering**, **Colour scale**, **Labels & border** and **Canvas**
 
 - Supports switching between assays containing the `data` slot
 
@@ -424,19 +403,17 @@ if (for_github) {
 
 ### Ridge Plot
 
-- Supports simultaneous display of multiple genes (gene names are case-insensitive). Tip: Paste multiple gene names directly from Excel
+- Supports simultaneous display of multiple genes (gene names are case-insensitive; paste multiple gene names directly from Excel), cluster resolution and clusters to show, assay and slot (`counts`, `data`, `scale.data`) in **Data Selection**
 
-- Supports selection of **cluster resolutions** and reordering clusters
+- **Layout**: **Stack Plot** and **Color By** for stacked ridges; **Number of columns** for multi-gene non-stacked plots (shown only when applicable); **Cluster order** (metadata order / increasing / decreasing mean expression) for non-stacked plots
 
-- Supports adjusting the number of columns
+- **Expression axis**: **Log10 expression axis**, **Expression axis maximum** and **Same expression-axis limits** for multi-gene plots
 
-- Supports stacking plots and color mapping
+- **Axes & text**: X-axis text size (expression ticks) and Y-axis text size (cluster labels); **Panels**: **Panel title size** for multi-gene plots
 
-- Supports adjusting font sizes on x and y axes
+- Supports automatic height/width ratio and WYSIWYG PDF download
 
-- Supports adjusting the height/width ratio of the plot
-
-- Supports downloading plots in PDF format (WYSIWYG)
+- Collapsible **Plot Options** sub-groups: **Layout**, **Expression axis**, **Axes & text**, **Panels** and **Canvas**
 
 - Supports switching between assays containing any of the following slots: `counts`, `data`, `scale.data`
 
@@ -455,6 +432,16 @@ if (for_github) {
 ### Plot Cell Percentage
 
 - Supports faceting
+
+- **Plot style** selector in **Plot Options**:
+  - **Flow** (default): stacked bars with alluvial flows between x-axis categories
+  - **Grouped bars**: narrow bars grouped by the **Facet by** column; the **Level to show** selector picks the level of the **Fill by** column to draw, percentages are printed above the bars, and the y-axis title names that level (`<level> cell percentage (%)`; purely numeric level names become `Level N: cell percentage (%)`)
+
+- Grouped-bar options: **Y-axis upper limit** (Auto / 100% / Custom), **Y-axis tick step** (10 / 20 / 25 / 50%), **Bar width** and **Gap within group**; ticks never exceed 100%
+
+- Shared controls: **Legend position** (top / right / bottom / none), **Axis text size**, **Axis title size** and **Show percentages**; top/bottom legends are laid out horizontally, the right legend vertically with row spacing, and switching plot style resets style-dependent defaults (flow: right, percentages off, 13.2 / 16.5 pt; grouped: top, percentages on, 12.5 / 14.5 pt)
+
+- **Plot Options** are grouped into collapsible **Bars**, **Y axis** (grouped only), **Percent labels**, **Axes & text**, **Legend** and **Canvas** sub-groups
 
 - Optionally shows the percentage of each segment inside the bars (**Show percentages**), with:
   - a cutoff to hide labels for very small segments (**Hide labels below (%)**)
@@ -785,12 +772,14 @@ All features (genes) extracted from the row names of the assay can be searched.
 - Case-insensitive search for gene/feature names
 - View feature annotations for ATAC assays (requires Signac package)
 - Copy multiple feature names for use in other analysis modules
+- Table header and cells stay aligned (single client-side DataTable with hidden row names and full-width columns, matching the DEGs result tables)
+- **CSV / Excel** buttons export the complete feature table across all pages rather than only the rows currently visible on the page
 
 ### Cell Metadata
 
 The metadata of all cells extracted from the meta.data slot of the Seurat object contains descriptive information for each cell, such as quality control metrics, cell type classifications, batch information, and experimental conditions. This metadata is crucial for organizing, filtering, integrating, and visualizing single-cell RNA-seq data.
 
-- Supports downloading cell metadata in ``csv`` format for further analysis
+- Supports searching and sorting the metadata table; the **Download** button sits beside the built-in **Copy** button with the same compact DataTables styling and downloads the complete metadata table as `cell-metadata.csv`
 
 ```{r  echo = FALSE, message=FALSE, warning=FALSE}
 if(for_github){

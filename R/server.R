@@ -1424,6 +1424,7 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
           FALSE
         }
         vln_log <- isTRUE(input$VlnLog)
+        vln_stack_flip_log <- vln_stack && vln_flip && vln_log
         vln_same_y <- isTRUE(input$VlnSameYLimits)
         vln_y_max <- suppressWarnings(as.numeric(input$VlnYMax))
         if (length(vln_y_max) != 1L || is.na(vln_y_max) ||
@@ -1490,10 +1491,19 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
                                adjust = vln_adjust,
                                y.max = vln_y_max,
                                same.y.lims = vln_same_y,
-                               log = vln_log,
+                               log = if (vln_stack_flip_log) FALSE else vln_log,
                                ncol = vln_ncol) &
             ggplot2::theme(axis.text.x = ggplot2::element_text(size = vln_x_size, angle = vln_x_angle, hjust = vln_x_hjust, vjust = vln_x_vjust),
                            axis.text.y = ggplot2::element_text(size = vln_y_size)) & ggplot2::labs(x = NULL)
+          if (vln_stack_flip_log) {
+            # Seurat's MultiExIPlot applies scale_x_log10() even when flip = TRUE,
+            # where the expression axis is y (x is the identity factor), which
+            # fails with "'log' not meaningful for factors". Build the flipped
+            # plot with log = FALSE, add the same +1 pseudo-count Seurat uses,
+            # and put the log10 scale on the expression (y) axis ourselves.
+            p$data$expression <- p$data$expression + 1
+            p <- suppressMessages(p + ggplot2::scale_y_log10())
+          }
         }
 
         # Fill colours: unsplit violins use the cluster-resolution colours;
@@ -1850,6 +1860,60 @@ num_or(session$clientData$output_vlnplot_width, 800) * num_or(input$VlnPlotHWRat
         p <- p & ggplot2::theme(axis.text.x = ggplot2::element_text(size = dot_x_size, angle = dot_x_angle, hjust = dot_x_hjust, vjust = dot_x_vjust),
                                 axis.text.y = ggplot2::element_text(size = dot_y_size))
         if (isTRUE(input$DotFlipCoordinate)) { p <- p + ggplot2::coord_flip() }
+
+        # DotPlot legend controls added to the UI.
+        dot_show_legend <- if (is.null(input$DotShowLegend)) TRUE else isTRUE(input$DotShowLegend)
+        dot_legend_pos <- input$DotLegendPos
+        if (is.null(dot_legend_pos) || length(dot_legend_pos) != 1L ||
+            !dot_legend_pos %in% c("right", "top", "bottom")) {
+          dot_legend_pos <- "right"
+        }
+        if (!dot_show_legend) {
+          p <- p + ggplot2::theme(legend.position = "none")
+        } else if (identical(dot_legend_pos, "right")) {
+          p <- p + ggplot2::theme(
+            legend.position = "right",
+            legend.box = "vertical",
+            legend.box.just = "top",
+            legend.direction = "vertical",
+            legend.title.position = "top",
+            legend.title = ggplot2::element_text(hjust = 0.5),
+            legend.spacing.y = grid::unit(0.4, "cm")
+          )
+        } else {
+          p <- p + ggplot2::theme(
+            legend.position = dot_legend_pos,
+            legend.box = "horizontal",
+            legend.box.just = "center",
+            legend.justification = "center",
+            legend.direction = "horizontal",
+            legend.title.position = "top",
+            legend.title = ggplot2::element_text(hjust = 0.5),
+            legend.spacing.x = grid::unit(0.4, "cm"),
+            legend.box.spacing = grid::unit(0.25, "cm")
+          )
+          if (is.null(DotSplit.Revised())) {
+            p <- p + ggplot2::guides(
+              color = ggplot2::guide_colourbar(
+                title = "Average Expression",
+                direction = "horizontal",
+                barwidth = grid::unit(6, "cm"),
+                barheight = grid::unit(0.35, "cm")
+              ),
+              size = ggplot2::guide_legend(
+                title = "Percent Expressed",
+                nrow = 1, byrow = TRUE
+              )
+            )
+          } else {
+            p <- p + ggplot2::guides(
+              size = ggplot2::guide_legend(
+                title = "Percent Expressed",
+                nrow = 1, byrow = TRUE
+              )
+            )
+          }
+        }
       }
     }
     if (input$DotPlotMode) {
@@ -2042,6 +2106,51 @@ num_or(session$clientData$output_dotplot_width, 800) * num_or(input$DotPlotHWRat
                                group.bar.height = input$HeatmapGroupBarHeight,
                                lines.width = heatmap_lines_width) &
           ggplot2::theme(axis.text.y = ggplot2::element_text(size = input$HeatmapFeatureTextSize))
+
+        # Heatmap legend controls added to the UI.
+        heatmap_show_legend <- if (is.null(input$HeatmapShowLegend)) TRUE else isTRUE(input$HeatmapShowLegend)
+        heatmap_legend_pos <- input$HeatmapLegendPos
+        if (is.null(heatmap_legend_pos) || length(heatmap_legend_pos) != 1L ||
+            !heatmap_legend_pos %in% c("right", "top", "bottom")) {
+          heatmap_legend_pos <- "right"
+        }
+        if (!heatmap_show_legend) {
+          p <- p & ggplot2::theme(legend.position = "none")
+        } else if (identical(heatmap_legend_pos, "right")) {
+          p <- p & ggplot2::theme(
+            legend.position = "right",
+            legend.box = "vertical",
+            legend.box.just = "top",
+            legend.direction = "vertical",
+            legend.title.position = "top",
+            legend.title = ggplot2::element_text(hjust = 0.5),
+            legend.spacing.y = grid::unit(0.4, "cm")
+          )
+        } else {
+          p <- p & ggplot2::theme(
+            legend.position = heatmap_legend_pos,
+            legend.box = "horizontal",
+            legend.box.just = "center",
+            legend.justification = "center",
+            legend.direction = "horizontal",
+            legend.title.position = "top",
+            legend.title = ggplot2::element_text(hjust = 0.5),
+            legend.spacing.x = grid::unit(0.4, "cm"),
+            legend.box.spacing = grid::unit(0.25, "cm")
+          ) & ggplot2::guides(
+            color = ggplot2::guide_legend(
+              title = "Identity",
+              nrow = 1, byrow = TRUE,
+              override.aes = list(alpha = 1)
+            ),
+            fill = ggplot2::guide_colourbar(
+              title = "Expression",
+              direction = "horizontal",
+              barwidth = grid::unit(6, "cm"),
+              barheight = grid::unit(0.35, "cm")
+            )
+          )
+        }
       }
     }
     if (input$HeatmapPlotMode) {
@@ -7407,14 +7516,19 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
 
   ############################## Search features
   # output the features dataset
-  output$dataset_features <- DT::renderDT(server=TRUE,{
+  output$dataset_features <- DT::renderDT(server = FALSE, {
     req(input$FeaturesDataframeAssay)
-    # Show data
+    # Show data. Like the DEGs result tables, keep one client-side <table>
+    # (no scrollX / fixedColumns) with rownames hidden and autoWidth = FALSE:
+    # the header and body then share one layout, so FeatureName stays aligned
+    # with its cells, and the Buttons CSV/Excel exports receive every row
+    # instead of only the current page of a server-side table.
     DT::datatable(data$gene_annotations_list[[input$FeaturesDataframeAssay]],
                   extensions = 'Buttons',
-                  options = list(scrollX=TRUE,
+                  rownames = FALSE,
+                  options = list(scrollX = FALSE,
                                  paging = TRUE, searching = TRUE,
-                                 fixedColumns = TRUE, autoWidth = TRUE,
+                                 autoWidth = FALSE,
                                  ordering = TRUE, dom = 'Bfrtip',
                                  buttons = list('copy',
                                                 list(extend = 'csv',
@@ -7430,7 +7544,7 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
     req(data$obj)
     # Show data
     DT::datatable(data$obj@meta.data,
-                  callback = DT::JS("$('div.dwnld').append($('#download_meta_data'));"),
+                  callback = DT::JS("$('div.dt-buttons').append($('#download_meta_data'));"),
                   extensions = 'Buttons',
                   options = list(scrollX=TRUE,
                                  # lengthMenu = c(5,10,15),
@@ -7439,7 +7553,7 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
                                  #fixedColumns = TRUE,
                                  #autoWidth = TRUE,
                                  ordering = TRUE,
-                                 dom = 'B<"dwnld">frtip',
+                                 dom = 'Bfrtip',
                                  buttons = list('copy')
                   ))
   })
@@ -8281,18 +8395,17 @@ server <- function(input, output, session) {
   output$header_status <- renderUI({
     obj <- data$obj
     if (is.null(obj)) {
-      return(tags$span(style = "color: #dfe6ec; font-size: 12px; padding-left: 10px; display: inline-block; max-width: 42vw; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; white-space: nowrap;",
-                       "No dataset loaded"))
+      return(explorer_header_status_ui())
     }
     proj <- tryCatch(obj@project.name, error = function(e) NULL)
     if (is.null(proj) || !nzchar(proj)) proj <- "Seurat object"
-    tags$span(
-      style = "color: #eaf2f8; font-size: 12px; padding-left: 10px; white-space: nowrap; display: inline-block; max-width: 42vw; overflow: hidden; text-overflow: ellipsis; vertical-align: middle;",
-      tags$b(proj), " \u00b7 ",
-      format(ncol(obj), big.mark = ","), " cells \u00b7 ",
-      format(nrow(obj), big.mark = ","), " features \u00b7 ",
-      "assay ", tags$b(tryCatch(SeuratObject::DefaultAssay(obj), error = function(e) "-")),
-      " \u00b7 modified ", tags$b(data$version)
+    assay_name <- tryCatch(SeuratObject::DefaultAssay(obj), error = function(e) "-")
+    explorer_header_status_ui(
+      label = proj,
+      cells = ncol(obj),
+      features = nrow(obj),
+      assay = assay_name,
+      modified = data$version
     )
   })
 

@@ -1,5 +1,48 @@
 # SeuratExplorer 0.1.13
 
+## Header GitHub menu restyled
+
+* Header pieces are now exported as shared helpers (`explorer_header_status_item()`,
+  `explorer_header_status_ui()`, `explorer_github_menu_ui()`) so
+  SeuratExplorerServer renders the same header markup and shared CSS classes
+  as SeuratExplorer.
+* The top-right GitHub dropdown is now a custom menu without the
+  “R packages on Github:” header row or the notification-count badge. Its
+  panel is narrower (215 px), light blue with a subtle border/shadow and a
+  small pointer, and each repository link has a hover/focus highlight plus an
+  external-link icon. Links open in a new tab with `noopener noreferrer`.
+
+## Header dataset summary vertically centred
+
+* The current-dataset summary at the top-right of the header is now laid out
+  as a 50px flex row, vertically centred with the GitHub menu icon, with
+  responsive one-line truncation and a full-text hover title.
+
+## Modals no longer add a second scrollbar slot
+
+* Bootstrap Modal's scrollbar compensation is neutralised while a modal is
+  open (`html body.modal-open { padding-right: 0 !important; }` and the same
+  for fixed navbars). Because the app's vertical scrollbar permanently belongs
+  to `html`, opening any `showModal(modalDialog(...))` (including the Demo Data
+  loading modal and progress modals) no longer adds a 15 px body padding that
+  shifted the page and looked like a second scrollbar track.
+
+## Cell Metadata: Download button matches the Copy button
+
+* The **Download** button on the Cell Metadata page is now placed inside the
+  DataTables button bar directly beside the built-in **Copy** button. It drops
+  the Bootstrap/app primary-action styling (and icon) and uses the same compact
+  DataTables button style as Copy, with an 8 px gap between them.
+
+## Search Features table: aligned layout and full-table export
+
+* The Search Features table now uses a single client-side DataTable inside the
+  `.se-dt-wrap` container, with rownames hidden, `scrollX = FALSE` and
+  `autoWidth = FALSE` (matching the DEGs result tables). The header no longer
+  drifts away from the FeatureName cells, and the table spans the card width.
+* CSV / Excel buttons now export the complete feature table across all pages
+  instead of only the 10 rows of the current page.
+
 ## Dot Plot, Heatmaps and Ridge Plot: regrouped settings and new controls
 
 * **Dot Plot**: *Cluster Settings* is folded into *Data Selection*; *Filter
@@ -9,17 +52,24 @@
   **Colour scale minimum / maximum** (`col.min` / `col.max`), **Hide dots
   below (% cells expressing)** (`dot.min`, converted to a fraction), **Scale
   dot size by** (`scale.by`: radius / size), **Minimum / Maximum size clamp**
-  (`scale.min` / `scale.max`), and **X-axis text angle** (0 / 45 / 90 degrees,
-  replacing the old 45-degree-only rotate checkbox). Split-by and axis-text
+  (`scale.min` / `scale.max`), **X-axis text angle** (0 / 45 / 90 degrees,
+  replacing the old 45-degree-only rotate checkbox), and a collapsible
+  **Legend** group with **Show legend** and **Legend position** (right / top /
+  bottom). Right stacks the legends vertically; top / bottom place the
+  Percent Expressed size legend (single row) and the horizontal Average
+  Expression colour bar side by side and centered. Split-by and axis-text
   hints are corrected; when Split by is active the colour pickers are hidden
-  with an explanatory note.
+  with an explanatory note and only the size legend is shown.
 * **Heatmap (cell level)**: *Cluster Settings* is folded into *Data
   Selection*; *Plot Options* gains collapsible **Colour scale**, **Group bar &
   separators**, **Cluster labels** (shown only while the group bar and cluster
-  labels are enabled), **Feature labels** and **Canvas** groups. New controls:
-  **Display minimum / maximum** (`disp.min` / `disp.max`), **Show group bar**
-  (`group.bar`), **Show cluster labels** (`label`), **Draw lines between
-  groups** (`draw.lines`) and **Rasterize heatmap** (`raster`). The old "Line
+  labels are enabled), **Feature labels**, **Legend** and **Canvas** groups.
+  New controls: **Display minimum / maximum** (`disp.min` / `disp.max`),
+  **Show group bar** (`group.bar`), **Show cluster labels** (`label`), **Draw
+  lines between groups** (`draw.lines`), **Rasterize heatmap** (`raster`) and
+  the **Legend** controls **Show legend** / **Legend position** (right / top /
+  bottom). Top / bottom place the Identity legend (one row) and the horizontal
+  Expression colour bar side by side and centered. The old "Line
   Width" control is relabelled **Group gap width (cells)** and hidden while
   group lines are off.
 * **Averaged Heatmap**: *Cluster Settings* is folded into *Data Selection*;
@@ -57,7 +107,14 @@
   hint now describes splitting each cluster's violin (not facets), the
   X/Y axis size controls are labelled as axis text sizes (cluster labels /
   expression ticks), and **Point opacity** only appears while **Point size**
-  is greater than 0.
+  is greater than 0. The **Points** sub-group is hidden while **Stack Plot**
+  is ticked (Seurat stacked violins draw no jittered cells), with a short
+  note in **Layout** explaining how to get the point controls back.
+* Log10 expression axis now works in the stacked + flipped violin layout:
+  Seurat's `MultiExIPlot()` applies `scale_x_log10()` to the identity factor
+  when `flip = TRUE`; the app builds that combination with `log = FALSE`,
+  adds the same `+1` pseudo-count and applies `scale_y_log10()` on the
+  expression axis instead.
 
 ## Minimal arrow axes: padded axis range (DimPlot + FeaturePlot)
 
