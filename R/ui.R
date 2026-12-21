@@ -102,12 +102,24 @@ param_hints <- function() {
     DimClusterResolution = "Metadata column that defines the groups used to color and label the cells.",
     DimShowLabel = "Print each group name at the center of its cells.",
     DimShowLegend = "Show the color legend next to the plot.",
+    DimLegendPos = "Where the legend is drawn: right, top or bottom.",
     DimLabelSize = "Font size of the group labels.",
+    DimLabelBox = "Draw a white box behind each group label so it stays readable on top of the cells.",
+    DimLabelRepel = "Push overlapping group labels apart with ggrepel instead of printing them at the group center.",
     DimPointSize = "Size of each cell's point. Smaller values keep dense embeddings readable.",
+    DimPointOpacity = "Opacity of the points (1 = opaque). Lower values show the point density in crowded embeddings.",
     DimSplit = "Draw one panel per level of this metadata column.",
     DimHighlightedClusters = "Color only these groups; the other cells are drawn in gray.",
     DimPlotMode = "Let SeuratExplorer size the plotting area to the window. Turn off to set the width and height yourself.",
     DimPlotHWRatio = "Height of the plot relative to its width when the plotting area is sized automatically.",
+    DimPlotStyle = "How the axes are drawn: the standard Seurat axes with ticks and titles, or a minimal theme_void panel with two arrow axes labelled with the reduction names.",
+    DimArrowLength = "Length of the two axis arrows as a percentage of the embedding axis range (38.2% = 1 - 0.618, the golden-ratio example).",
+    DimArrowLineWidth = "Thickness of the axis arrow lines.",
+    DimArrowHeadSize = "Length of the arrow heads in centimetres.",
+    DimArrowAxisTextSize = "Font size of the axis labels drawn next to the arrows.",
+    DimArrowShowAxisLabels = "Print the axis names (e.g. UMAP 1 / UMAP 2) next to the arrows. Turn off to keep only the arrows.",
+    DimArrowAllPanels = "Draw the axis arrows on every split panel instead of only on the first one.",
+    DimStripTextSize = "Font size of the panel titles when the plot is split.",
     FeatureGeneSymbol = "One gene per line (or comma-separated); each gene is drawn on the embedding.",
     FeatureDimensionReduction = "Embedding used to lay out the cells.",
     FeatureAssay = "Assay that supplies the expression values.",
@@ -123,54 +135,90 @@ param_hints <- function() {
     FeatureMaxCutoff = "Hide cells above this expression percentile.",
     FeaturePointSize = "Size of each cell's point.",
     FeaturePlotMode = "Let SeuratExplorer size the plot to the window; turn off to set width and height.",
+    FeaturePlotStyle = "How the axes are drawn: the standard Seurat axes with ticks and titles, or a minimal theme_void panel with two arrow axes labelled with the reduction names.",
+    FeatureArrowLength = "Length of the two axis arrows as a percentage of the embedding axis range (38.2% = 1 - 0.618, the golden-ratio example).",
+    FeatureArrowLineWidth = "Thickness of the axis arrow lines.",
+    FeatureArrowHeadSize = "Length of the arrow heads in centimetres.",
+    FeatureArrowAxisTextSize = "Font size of the axis labels drawn next to the arrows.",
+    FeatureArrowShowAxisLabels = "Print the axis names (e.g. UMAP 1 / UMAP 2) next to the arrows. Turn off to keep only the arrows.",
+    FeatureArrowAllPanels = "Draw the axis arrows on every panel instead of only on the first panel of each gene row (or the first panel when there is no split).",
+    FeatureTitleSize = "Font size of the panel titles (gene names, or the split-level names when split is used) in both plot styles.",
     VlnGeneSymbol = "One gene per line (or comma-separated).",
     VlnAssay = "Assay that supplies the expression values.",
     VlnSlot = "Slot read from the assay; data holds normalized expression.",
-    VlnSplitBy = "Draw one panel per level of this metadata column.",
+    VlnSplitBy = "Split each cluster's violin by the levels of this metadata column; two-level columns can be drawn as split violins.",
     VlnClusterResolution = "Grouping shown along the x-axis.",
     VlnIdentsSelected = "Which levels of that grouping to include.",
     VlnSplitPlot = "Split each violin in two by the Split by variable (two-level variables only).",
-    VlnStackPlot = "Stack the violins of several genes in one panel.",
+    VlnStackPlot = "Stack the violins of several genes in one panel. Stacked violins do not show jittered cells.",
     VlnFlipPlot = "Swap the x and y axes.",
     VlnFillBy = "Color the stacked violins by gene or by cluster.",
+    VlnSort = "Order the clusters on the x-axis by their mean expression of the plotted gene.",
+    VlnAdjust = "Bandwidth adjustment for the violin density estimate; lower values show more detail, higher values are smoother.",
+    VlnSameYLimits = "Use the same y-axis scale for every gene so their expression levels can be compared directly.",
+    VlnYMax = "Upper limit of the y-axis; leave blank to use the data range. Ignored while the axis is on a log scale.",
+    VlnLog = "Usually leave this off for the data slot (already log-normalized): ticking it applies a second log10(x + 1) compression. Useful for very wide expression ranges or non-log-transformed layers such as counts. Note the axis labels show x + 1 (so 0 becomes 1), the violin shape is on the log scale, and Y-axis maximum is ignored while ticked.",
+    VlnXTextAngle = "Rotation angle of the x-axis cluster labels. 45 degrees matches Seurat's default.",
     VlnPointSize = "Size of the jittered cells on each violin; 0 hides them.",
     VlnPointAlpha = "Opacity of the jittered cells.",
+    VlnNcol = "Number of panels per row when several genes are plotted. Auto uses Seurat's default grid.",
     VlnPlotMode = "Let SeuratExplorer size the plot to the window.",
     DotGeneSymbol = "One gene per line (or comma-separated).",
     DotAssay = "Assay that supplies the expression values (data slot only).",
-    DotSplitBy = "Draw one panel per level of this metadata column.",
+    DotSplitBy = "Split each cluster's dots by the levels of this metadata column; the colour pickers are hidden while split is set.",
     DotClusterResolution = "Grouping shown along the x-axis.",
     DotIdentsSelected = "Which levels of that grouping to include.",
-    DotClusterIdents = "Order the x-axis groups by hierarchical clustering.",
+    DotClusterIdents = "Order the x-axis groups by hierarchical clustering of the plotted features.",
     IntraClusterDotplotSubsetCells = "Keep only cells matching these conditions before plotting.",
-    DotRotateAxis = "Rotate x-axis labels for long names.",
+    DotXTextAngle = "Rotation angle of the x-axis cluster labels (0, 45 or 90 degrees).",
     DotFlipCoordinate = "Swap the x and y axes.",
+    DotScaleExpression = "Scale each feature's average expression across groups before colouring. Turn off to colour by log1p average expression.",
+    DotColMin = "Lower limit of the scaled average-expression colour scale (values below are clipped). Used while Scale expression is ticked.",
+    DotColMax = "Upper limit of the scaled average-expression colour scale (values above are clipped). Used while Scale expression is ticked.",
+    DotDotMin = "Hide dots for groups where fewer than this percentage of cells express the feature.",
     DotPlotLowestExprColor = "Color for the lowest average expression.",
     DotPlotHighestExprColor = "Color for the highest average expression.",
     DotDotScale = "Overall size of the dots.",
+    DotScaleBy = "Scale dot size by radius or by area (size).",
+    DotScaleMin = "Lower clamp for the percent-expressed dot-size scale, in percent. Leave blank for automatic.",
+    DotScaleMax = "Upper clamp for the percent-expressed dot-size scale, in percent. Leave blank for automatic.",
+    DotShowLegend = "Show the Percent Expressed size legend and the Average Expression colour bar.",
+    DotLegendPos = "Where to place the legend(s): right (stacked vertically), or top / bottom (laid out horizontally).",
     DotPlotMode = "Let SeuratExplorer size the plot to the window.",
     HeatmapGeneSymbol = "One gene per line (or comma-separated).",
     HeatmapAssay = "Assay that supplies the expression values.",
     HeatmapSlot = "Slot read from the assay; data or scale.data.",
     HeatmapClusterResolution = "Grouping shown across the columns.",
     HeatmapIdentsSelected = "Which levels of that grouping to include.",
-    HeatmapTextSize = "Font size of the cluster labels.",
-    HeatmapTextHjust = "Horizontal adjustment of the cluster labels.",
-    HeatmapTextVjust = "Vertical adjustment of the cluster labels.",
-    HeatmapTextRatateAngle = "Rotation of the cluster labels, in degrees.",
-    HeatmapGroupBarHeight = "Height of the color bar that marks the groups.",
-    HeatmapLineWidth = "Width of the lines drawn between cells.",
+    HeatmapDispMin = "Lower display limit; expression values below are clipped to this colour.",
+    HeatmapDispMax = "Upper display limit; values above are clipped. Leave blank for Seurat's default (2.5 for scale.data, 6 otherwise).",
+    HeatmapShowGroupBar = "Draw the cluster group colour bar (and its labels) above the heatmap.",
+    HeatmapShowClusterLabel = "Print the cluster names above the group colour bar.",
+    HeatmapDrawLines = "Draw white separator gaps between clusters.",
+    HeatmapTextSize = "Font size of the cluster labels shown above the group colour bar.",
+    HeatmapTextHjust = "Horizontal adjustment of the cluster labels above the group colour bar.",
+    HeatmapTextVjust = "Vertical adjustment of the cluster labels above the group colour bar.",
+    HeatmapTextRatateAngle = "Rotation of the cluster labels above the group colour bar, in degrees.",
+    HeatmapGroupBarHeight = "Height of the group colour bar shown above the heatmap.",
+    HeatmapLineWidth = "Width of the white separator gap between groups, measured in cells (Seurat's lines.width).",
+    HeatmapRaster = "Use geom_raster (TRUE, faster) instead of geom_tile (FALSE, sharper vector cells in PDF exports).",
+    HeatmapShowLegend = "Show the Expression colour bar and the Identity group legend.",
+    HeatmapLegendPos = "Where to place the legends: right (stacked vertically), or top / bottom (laid out horizontally).",
     HeatmapFeatureTextSize = "Font size of the gene labels.",
     HeatmapPlotMode = "Let SeuratExplorer size the plot to the window.",
     AveragedHeatmapGeneSymbol = "One gene per line (or comma-separated).",
     AveragedHeatmapAssay = "Assay that supplies the expression values.",
     AveragedHeatmapClusterResolution = "Grouping whose average expression is shown.",
     AveragedHeatmapIdentsSelected = "Which levels of that grouping to include.",
-    AveragedHeatmapClusterClusters = "Order the rows by hierarchical clustering.",
-    AveragedHeatmapClusterFeatures = "Order the columns by hierarchical clustering.",
+    AveragedHeatmapClusterClusters = "Order the cluster columns by hierarchical clustering.",
+    AveragedHeatmapClusterFeatures = "Order the gene rows by hierarchical clustering.",
+    AveragedHeatmapRangeMin = "Lower z-score limit of the colour scale; values below are clipped.",
+    AveragedHeatmapRangeMax = "Upper z-score limit of the colour scale; values above are clipped.",
     AveragedHeatmapClusterTextSize = "Font size of the cluster labels.",
     AveragedHeatmapClusterTextRatateAngle = "Rotation of the cluster labels, in degrees.",
     AveragedHeatmapFeatureTextSize = "Font size of the gene labels.",
+    AveragedHeatmapShowRowNames = "Show the gene names beside the heatmap rows.",
+    AveragedHeatmapBorder = "Draw borders around the heatmap cells.",
     AveragedHeatmapPlotMode = "Let SeuratExplorer size the plot to the window.",
     RidgeplotGeneSymbol = "One gene per line (or comma-separated).",
     RidgeplotAssay = "Assay that supplies the expression values.",
@@ -180,6 +228,11 @@ param_hints <- function() {
     RidgeplotNumberOfColumns = "Number of panels per row when several genes are plotted.",
     RidgeplotStackPlot = "Overlay all genes as separate ridges per group.",
     RidgeplotFillBy = "Color the stacked ridges by gene or by cluster.",
+    RidgeplotSort = "Order the clusters on the y-axis by their mean expression of the plotted gene.",
+    RidgeplotLog = "Usually leave this off for the data slot (already log-normalized): ticking it applies a second log10(x + 1) compression. Useful for very wide expression ranges or non-log-transformed layers such as counts. Note the axis labels show x + 1 (so 0 becomes 1), the ridge shape is on the log scale, and the expression-axis maximum is ignored while ticked.",
+    RidgeplotXMax = "Upper limit of the expression axis; leave blank to use the data range. Ignored while the axis is on a log scale or the plots are stacked.",
+    RidgeplotSameXLims = "Use the same expression-axis scale for every gene so their distributions can be compared directly.",
+    RidgeplotTitleSize = "Font size of the gene panel titles (also applies to the facet strip titles in stacked ridge plots).",
     RidgeplotPlotMode = "Let SeuratExplorer size the plot to the window.",
     CellratioFillChoice = "Metadata column whose levels are stacked as colors.",
     CellratioXChoice = "Metadata column shown along the x-axis.",
@@ -197,17 +250,17 @@ param_hints <- function() {
     FeaturePlotHWRatio = "Height of the plot relative to its width when the plotting area is sized automatically.",
     VlnShowLegend = "Show the color legend.",
     VlnLegendNcol = "Number of columns used to lay out the legend.",
-    VlnXlabelSize = "Font size of the x-axis title.",
-    VlnYlabelSize = "Font size of the y-axis title.",
+    VlnXlabelSize = "Font size of the x-axis text (cluster labels).",
+    VlnYlabelSize = "Font size of the y-axis text (expression tick labels).",
     VlnPlotHWRatio = "Height of the plot relative to its width when the plotting area is sized automatically.",
-    DotXlabelSize = "Font size of the x-axis title.",
-    DotYlabelSize = "Font size of the y-axis title.",
+    DotXlabelSize = "Font size of the x-axis text (cluster labels).",
+    DotYlabelSize = "Font size of the y-axis text (cluster labels).",
     DotPlotHWRatio = "Height of the plot relative to its width when the plotting area is sized automatically.",
     IntraClusterDotplotSubsetCellsSelectedClusters = "Levels of the selected column to keep.",
     HeatmapPlotHWRatio = "Height of the plot relative to its width when the plotting area is sized automatically.",
     AveragedHeatmapPlotHWRatio = "Height of the plot relative to its width when the plotting area is sized automatically.",
-    RidgeplotXlabelSize = "Font size of the x-axis title.",
-    RidgeplotYlabelSize = "Font size of the y-axis title.",
+    RidgeplotXlabelSize = "Font size of the x-axis text (expression tick labels).",
+    RidgeplotYlabelSize = "Font size of the y-axis text (cluster labels).",
     RidgeplotHWRatio = "Height of the plot relative to its width when the plotting area is sized automatically.",
     CellratioShowLegend = "Show the color legend.",
     CellratioLegendNcol = "Number of columns used to lay out the legend.",
@@ -341,6 +394,14 @@ param_hints_js <- function(hints) {
 # option text.
 param_option_hints <- function() {
   list(
+    DimPlotStyle = c(
+      "Standard axes" = "The default Seurat axes: axis lines with ticks and the UMAP_1 / UMAP_2 axis titles.",
+      "Minimal arrow axes" = "A theme_void panel with two arrows (and their axis names) drawn in the bottom-left corner in data coordinates; split panels are laid out in a single row and the automatic group title is hidden."
+    ),
+    FeaturePlotStyle = c(
+      "Standard axes" = "The default Seurat axes: axis lines with ticks and the UMAP_1 / UMAP_2 axis titles.",
+      "Minimal arrow axes" = "A theme_void panel with two arrows (and their axis names) in the bottom-left corner; gene and split-level titles stay, a single split gene is laid out in one row, and every gene shows one merged colorbar across its split panels."
+    ),
     TopGenesMethod = c(
       "By cell" = "For every cell, keep the genes above the UMI share cutoff, then summarise them per group. Answers what each cell is made of.",
       "By accumulated UMI counts" = "For every group, rank genes by their total UMI counts and return the top N. Answers which genes dominate each group."
@@ -415,38 +476,84 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "dimplot_data", title = "Data Selection",
                                           icon_name = "database", color = "#3b82f6",
-                                          subtitle = "Choose the embedding and the grouping used to colour the cells.",
+                                          subtitle = "Choose the embedding, the grouping, and the column used to split the plot.",
                                           withSpinner(uiOutput("DimDimensionReduction.UI"), proxy.height = "10px"),
-                                          withSpinner(uiOutput("DimClusterResolution.UI"), proxy.height = "10px")
+                                          withSpinner(uiOutput("DimClusterResolution.UI"), proxy.height = "10px"),
+                                          withSpinner(uiOutput("DimSplit.UI"), proxy.height = "10px")
                                         ),
-                                        # Display Options Group
+                                        # Plot Options
                                         param_group_collapse(
-                                          id = "dimplot_display", title = "Display Options",
-                                          icon_name = "eye", color = "#10b981",
-                                          subtitle = "Turn the group labels and the legend on or off.",
-                                          checkboxInput("DimShowLabel",label = "Show cluster label", TRUE),
-                                          checkboxInput("DimShowLegend",label = "Show legend", TRUE)
-                                        ),
-                                        # Size Settings Group
-                                        param_group_collapse(
-                                          id = "dimplot_size", title = "Size Settings",
-                                          icon_name = "adjust", color = "#f59e0b",
-                                          subtitle = "Text and point sizes used in the plot.",
-                                          sliderInput("DimLabelSize", label = "Label Size:", min = 0, max = 20, value = 7),
-                                          sliderInput("DimPointSize", label = "Point Size:", min = 0.001, max = 2, value = 0.8)
-                                        ),
-                                        # Advanced Options
-                                        param_group_collapse(
-                                          id = "dimplot_advanced", title = "Advanced Options",
-                                          icon_name = "cogs", color = "#6b7280",
-                                          subtitle = "Split the plot into panels, highlight selected groups, and control the plotting area.",
-                                          withSpinner(uiOutput("DimSplit.UI"), proxy.height = "10px"),
-                                          withSpinner(uiOutput("DimHighlightedClusters.UI"), proxy.height = "10px"),
-                                          uiOutput("DimManyClustersHint.UI"),
-                                          checkboxInput("DimPlotMode",label = "Automatically adjust plotting area", TRUE),
-                                          uiOutput("dimplot_size_ui"),
-                                          p("Colors can be set in Cluster Colors (sidebar).",
-                                            style = "font-size: 11px; color: #5C636A; margin: 6px 0 0 0;")
+                                          id = "dimplot_options", title = "Plot Options",
+                                          icon_name = "sliders-h", color = "#f59e0b",
+                                          subtitle = "Plot style, axes, points, labels, highlight, panels, legend, and the plotting area.",
+                                          selectInput("DimPlotStyle", "Plot style:",
+                                                      choices = c("Standard axes" = "standard",
+                                                                  "Minimal arrow axes" = "arrows"),
+                                                      selected = "standard"),
+                                          conditionalPanel(
+                                            condition = "input.DimPlotStyle == 'arrows'",
+                                            param_subgroup(
+                                              "Arrow axes",
+                                              sliderInput("DimArrowLength", "Arrow length (% of axis range):",
+                                                          min = 10, max = 60, value = 38.2, step = 0.5),
+                                              sliderInput("DimArrowLineWidth", "Arrow line width:",
+                                                          min = 0.1, max = 2, value = 0.6, step = 0.1),
+                                              sliderInput("DimArrowHeadSize", "Arrow head length (cm):",
+                                                          min = 0.1, max = 0.8, value = 0.3, step = 0.05),
+                                              checkboxInput("DimArrowShowAxisLabels", label = "Show axis labels", TRUE),
+                                              conditionalPanel(
+                                                condition = "input.DimArrowShowAxisLabels == true",
+                                                sliderInput("DimArrowAxisTextSize", "Axis label size:",
+                                                            min = 2, max = 10, value = 4, step = 0.5)
+                                              ),
+                                              conditionalPanel(
+                                                condition = "input.DimSplit != null && input.DimSplit != 'None'",
+                                                checkboxInput("DimArrowAllPanels", label = "Draw arrows on every panel", FALSE)
+                                              )
+                                            )
+                                          ),
+                                          param_subgroup(
+                                            "Points & labels",
+                                            sliderInput("DimPointSize", label = "Point size:", min = 0.001, max = 2, value = 0.8),
+                                            sliderInput("DimPointOpacity", label = "Point opacity:", min = 0.1, max = 1, value = 1, step = 0.05),
+                                            checkboxInput("DimShowLabel", label = "Show cluster label", TRUE),
+                                            conditionalPanel(
+                                              condition = "input.DimShowLabel == true",
+                                              sliderInput("DimLabelSize", label = "Label size:", min = 0, max = 20, value = 7),
+                                              checkboxInput("DimLabelBox", label = "Boxed labels", FALSE),
+                                              checkboxInput("DimLabelRepel", label = "Repel labels", FALSE)
+                                            )
+                                          ),
+                                          param_subgroup(
+                                            "Highlight",
+                                            withSpinner(uiOutput("DimHighlightedClusters.UI"), proxy.height = "10px"),
+                                            uiOutput("DimManyClustersHint.UI")
+                                          ),
+                                          conditionalPanel(
+                                            condition = "input.DimSplit != null && input.DimSplit != 'None'",
+                                            param_subgroup(
+                                              "Panels",
+                                              sliderInput("DimStripTextSize", "Panel title size:",
+                                                          min = 8, max = 24, value = 14, step = 1)
+                                            )
+                                          ),
+                                          param_subgroup(
+                                            "Legend",
+                                            checkboxInput("DimShowLegend", label = "Show legend", TRUE),
+                                            conditionalPanel(
+                                              condition = "input.DimShowLegend == true",
+                                              selectInput("DimLegendPos", "Legend position:",
+                                                          choices = c("Right" = "right", "Top" = "top", "Bottom" = "bottom"),
+                                                          selected = "right")
+                                            ),
+                                            p("Colors can be set in Cluster Colors (sidebar).",
+                                              style = "font-size: 11px; color: #5C636A; margin: 6px 0 0 0;")
+                                          ),
+                                          param_subgroup(
+                                            "Canvas",
+                                            checkboxInput("DimPlotMode", label = "Automatically adjust plotting area", TRUE),
+                                            uiOutput("dimplot_size_ui")
+                                          )
                                         )
                                     )
                                   )
@@ -468,51 +575,73 @@ explorer_body_ui <- function(tab_list){
                                               style = "display: flex; align-items: center; gap: 8px; color: white;"
                                             ),
                                             solidHeader = TRUE, status = "primary", width = 3,
-                                            # Gene Selection Group
-                                            param_group_collapse(
-                                              id = "featureplot_gene", title = "Gene Selection",
-                                              icon_name = "dna", color = "#3b82f6",
-                                              textAreaInput("FeatureGeneSymbol", "Gene Symbol:", value = "", height = '80px', resize = "vertical"),
-                                              uiOutput("Featurehints.UI")
-                                            ),
                                             # Data Selection Group
                                             param_group_collapse(
                                               id = "featureplot_data", title = "Data Selection",
                                               icon_name = "database", color = "#10b981",
-                                              subtitle = "Type the genes to draw; one per line or comma-separated.",
+                                              subtitle = "Type the genes to draw, then choose the embedding, assay, slot, grouping, and split column.",
+                                              textAreaInput("FeatureGeneSymbol", "Gene Symbol:", value = "", height = '80px', resize = "vertical"),
+                                              uiOutput("Featurehints.UI"),
                                               withSpinner(uiOutput("FeatureDimensionReduction.UI"), proxy.height = "10px"),
                                               withSpinner(uiOutput("FeatureAssays.UI"), proxy.height = "10px"),
                                               withSpinner(uiOutput("FeatureAssaySlots.UI"), proxy.height = "10px"),
-                                              withSpinner(uiOutput("FeatureClusterResolution.UI"), proxy.height = "10px")
+                                              withSpinner(uiOutput("FeatureClusterResolution.UI"), proxy.height = "10px"),
+                                              withSpinner(uiOutput("FeatureSplit.UI"), proxy.height = "10px")
                                             ),
-                                            # Display Options Group
+                                            # Plot Options
                                             param_group_collapse(
-                                              id = "featureplot_display", title = "Display Options",
-                                              icon_name = "eye", color = "#f59e0b",
-                                              subtitle = "Cluster labels, panel splitting, and label size.",
-                                              checkboxInput("FeatureShowLabel",label = "Show cluster label", FALSE),
-                                              withSpinner(uiOutput("FeatureSplit.UI"), proxy.height = "10px"),
-                                              sliderInput("FeatureLabelSize", label = "Label Size:", min = 1, max = 20, value = 4)
-                                            ),
-                                            # Color Settings Group
-                                            param_group_collapse(
-                                              id = "featureplot_color", title = "Color Settings",
-                                              icon_name = "palette", color = "#8b5cf6",
-                                              subtitle = "Color ramp from the lowest to the highest expression.",
-                                              colourpicker::colourInput("FeaturePlotLowestExprColor", "Lowest expression color:", "#E5E5E5", showColour = "both", palette = "square", width = "100%"),
-                                              colourpicker::colourInput("FeaturePlotHighestExprColor", "Highest expression color:", "#FF0000", showColour = "both", palette = "square", width = "100%")
-                                            ),
-                                            # Advanced Settings Group
-                                            param_group_collapse(
-                                              id = "featureplot_advanced", title = "Advanced Settings",
-                                              icon_name = "cogs", color = "#6b7280",
-                                              subtitle = "Opacity, expression cutoffs, point size, and the plotting area.",
-                                              sliderInput("FeaturePointAlpha", label = "Point Alpha:", min = 0.1, max = 1, value = 1),
-                                              sliderInput("FeatureMinCutoff", label = "Min expression cutoff (%):", min = 0, max = 100, value = 0),
-                                              sliderInput("FeatureMaxCutoff", label = "Max expression cutoff (%):", min = 0, max = 100, value = 100),
-                                              sliderInput("FeaturePointSize", label = "Point Size:", min = 0.001, max = 5, value = 0.8),
-                                              checkboxInput("FeaturePlotMode",label = "Automatically adjust plotting area", TRUE),
-                                              uiOutput("featureplot_size_ui")
+                                              id = "featureplot_options", title = "Plot Options",
+                                              icon_name = "sliders-h", color = "#f59e0b",
+                                              subtitle = "Plot style, axes, points, labels, expression, panels, and the plotting area.",
+                                              selectInput("FeaturePlotStyle", "Plot style:",
+                                                          choices = c("Standard axes" = "standard",
+                                                                      "Minimal arrow axes" = "arrows"),
+                                                          selected = "standard"),
+                                              conditionalPanel(
+                                                condition = "input.FeaturePlotStyle == 'arrows'",
+                                                param_subgroup(
+                                                  "Arrow axes",
+                                                  sliderInput("FeatureArrowLength", "Arrow length (% of axis range):",
+                                                              min = 10, max = 60, value = 38.2, step = 0.5),
+                                                  sliderInput("FeatureArrowLineWidth", "Arrow line width:",
+                                                              min = 0.1, max = 2, value = 0.6, step = 0.1),
+                                                  sliderInput("FeatureArrowHeadSize", "Arrow head length (cm):",
+                                                              min = 0.1, max = 0.8, value = 0.3, step = 0.05),
+                                                  checkboxInput("FeatureArrowShowAxisLabels", label = "Show axis labels", TRUE),
+                                                  conditionalPanel(
+                                                    condition = "input.FeatureArrowShowAxisLabels == true",
+                                                    sliderInput("FeatureArrowAxisTextSize", "Axis label size:",
+                                                                min = 2, max = 10, value = 4, step = 0.5)
+                                                  ),
+                                                  checkboxInput("FeatureArrowAllPanels", label = "Draw arrows on every panel", FALSE)
+                                                )
+                                              ),
+                                              param_subgroup(
+                                                "Points & labels",
+                                                sliderInput("FeaturePointSize", label = "Point size:", min = 0.001, max = 5, value = 0.8),
+                                                sliderInput("FeaturePointAlpha", label = "Point opacity:", min = 0.1, max = 1, value = 1),
+                                                checkboxInput("FeatureShowLabel", label = "Show cluster label", FALSE),
+                                                conditionalPanel(
+                                                  condition = "input.FeatureShowLabel == true",
+                                                  sliderInput("FeatureLabelSize", label = "Label size:", min = 1, max = 20, value = 4)
+                                                )
+                                              ),
+                                              param_subgroup(
+                                                "Expression",
+                                                colourpicker::colourInput("FeaturePlotLowestExprColor", "Lowest expression color:", "#E5E5E5", showColour = "both", palette = "square", width = "100%"),
+                                                colourpicker::colourInput("FeaturePlotHighestExprColor", "Highest expression color:", "#FF0000", showColour = "both", palette = "square", width = "100%"),
+                                                sliderInput("FeatureMinCutoff", label = "Min expression cutoff (%):", min = 0, max = 100, value = 0),
+                                                sliderInput("FeatureMaxCutoff", label = "Max expression cutoff (%):", min = 0, max = 100, value = 100)
+                                              ),
+                                              param_subgroup(
+                                                "Panels",
+                                                sliderInput("FeatureTitleSize", label = "Panel title size:", min = 8, max = 32, value = 16, step = 1)
+                                              ),
+                                              param_subgroup(
+                                                "Canvas",
+                                                checkboxInput("FeaturePlotMode", label = "Automatically adjust plotting area", TRUE),
+                                                uiOutput("featureplot_size_ui")
+                                              )
                                             )
                                         )
                                       )
@@ -539,70 +668,131 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "vlnplot_data", title = "Data Selection",
                                           icon_name = "database", color = "#3b82f6",
-                                          subtitle = "Genes to plot, the assay to read, and an optional grouping for panels.",
+                                          subtitle = "Genes to plot, the assay and grouping to read, and the column used to split violins.",
                                           textAreaInput("VlnGeneSymbol", "Gene Symbols:", value = "", height = '80px', resize = "vertical"),
                                           uiOutput("Vlnhints.UI"),
                                           withSpinner(uiOutput("VlnAssays.UI"), proxy.height = "10px"),
                                           withSpinner(uiOutput("VlnAssaySlots.UI"), proxy.height = "10px"),
-                                          withSpinner(uiOutput("VlnSplitBy.UI"), proxy.height = "10px")
-                                        ),
-
-                                        # Cluster Settings
-                                        param_group_collapse(
-                                          id = "vlnplot_cluster", title = "Cluster Settings",
-                                          icon_name = "layer-group", color = "#10b981",
-                                          subtitle = "Which grouping is shown and which of its levels to keep.",
                                           withSpinner(uiOutput("VlnClusterResolution.UI"), proxy.height = "10px"),
-                                          withSpinner(uiOutput("VlnIdentsSelected.UI"), proxy.height = "10px")
+                                          withSpinner(uiOutput("VlnIdentsSelected.UI"), proxy.height = "10px"),
+                                          withSpinner(uiOutput("VlnSplitBy.UI"), proxy.height = "10px")
                                         ),
 
                                         # Plot Options
                                         param_group_collapse(
                                           id = "vlnplot_plot", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
-                                          subtitle = "Split and stack layout, legend, jitter points, and axis label sizes.",
-                                          conditionalPanel(
-                                            condition = "output.Vlnplot_splitoption_twolevels",
-                                            checkboxInput("VlnSplitPlot",label = "Split Plot", FALSE)
+                                          subtitle = "Layout, violin shape, points, y-axis scale, axis text, legend, panels, and the plotting area.",
+                                          param_subgroup(
+                                            "Layout",
+                                            conditionalPanel(
+                                              condition = "output.Vlnplot_splitoption_twolevels",
+                                              checkboxInput("VlnSplitPlot", label = "Split violin", FALSE)
+                                            ),
+                                            conditionalPanel(
+                                              condition = "input.VlnSplitPlot == true && (input.VlnStackPlot != true || input.VlnFlipPlot == true)",
+                                              p("Split violins use the colors defined for the Split by variable in Cluster Colors. Unsplit violins use the cluster-resolution colors; side-by-side split violins use cluster colors when defined.",
+                                                style = "font-size: 11px; color: #92400E; margin: -4px 0 10px 0;")
+                                            ),
+                                            conditionalPanel(
+                                              condition = "input.VlnSplitPlot == true && input.VlnStackPlot == true && input.VlnFlipPlot != true",
+                                              p("Split violins in the stacked layout require Flip axes. Without it, split groups are shown side by side instead.",
+                                                style = "font-size: 11px; color: #92400E; margin: -4px 0 10px 0;")
+                                            ),
+                                            conditionalPanel(
+                                              condition = "input.VlnSplitPlot == true",
+                                              uiOutput("VlnSplitColorHint.UI")
+                                            ),
+                                            conditionalPanel(
+                                              condition = "output.Vlnplot_multiple_genes",
+                                              checkboxInput("VlnStackPlot", label = "Stack Plot", FALSE)
+                                            ),
+                                            conditionalPanel(
+                                              condition = "output.Vlnplot_StackPlot",
+                                              p("Stacked violin plots do not draw jittered cells. Uncheck Stack Plot to use Point size and Point opacity.",
+                                                style = "font-size: 11px; color: #5C636A; margin: -4px 0 10px 0;")
+                                            ),
+                                            conditionalPanel(
+                                              condition = "output.Vlnplot_StackPlot",
+                                              checkboxInput("VlnFlipPlot", label = "Flip axes", FALSE)
+                                            ),
+                                            conditionalPanel(
+                                              condition = "output.Vlnplot_StackPlot && input.VlnSplitBy == 'None'",
+                                              selectInput("VlnFillBy", "Color By:", choices = c(Feature = "feature", Cluster = "ident"))
+                                            ),
+                                            conditionalPanel(
+                                              condition = "input.VlnStackPlot != true",
+                                              selectInput("VlnSort", "Cluster order:",
+                                                          choices = c("Metadata order" = "FALSE",
+                                                                      "Increasing expression" = "increasing",
+                                                                      "Decreasing expression" = "decreasing"),
+                                                          selected = "FALSE")
+                                            )
+                                          ),
+                                          param_subgroup(
+                                            "Violin shape",
+                                            sliderInput("VlnAdjust", label = "Violin bandwidth (adjust):", min = 0.3, max = 3, value = 1, step = 0.1)
                                           ),
                                           conditionalPanel(
-                                            condition = "input.VlnSplitPlot == true && (input.VlnStackPlot != true || input.VlnFlipPlot == true)",
-                                            p("Split violins use the colors defined for the Split by variable in Cluster Colors. Unsplit violins use the cluster-resolution colors; side-by-side split violins use cluster colors when defined.",
-                                              style = "font-size: 11px; color: #92400E; margin: -4px 0 10px 0;")
+                                            condition = "input.VlnStackPlot != true",
+                                            param_subgroup(
+                                              "Points",
+                                              sliderInput("VlnPointSize", label = "Point size:", min = 0, max = 4, value = 0),
+                                              conditionalPanel(
+                                                condition = "input.VlnPointSize > 0",
+                                                sliderInput("VlnPointAlpha", label = "Point opacity:", min = 0, max = 1, value = 1)
+                                              ),
+                                              p("Point size 0 hides the jittered cells.",
+                                                style = "font-size: 11px; color: #5C636A; margin: 6px 0 0 0;")
+                                            )
+                                          ),
+                                          param_subgroup(
+                                            "Y axis",
+                                            conditionalPanel(
+                                              condition = "output.Vlnplot_multiple_genes",
+                                              checkboxInput("VlnSameYLimits", label = "Same y-axis limits", FALSE)
+                                            ),
+                                            conditionalPanel(
+                                              condition = "input.VlnStackPlot != true && input.VlnLog != true",
+                                              numericInput("VlnYMax", label = "Y-axis maximum (blank = auto):", value = NA, min = 0, step = 0.5)
+                                            ),
+                                            checkboxInput("VlnLog", label = "Log10 expression axis", FALSE)
+                                          ),
+                                          param_subgroup(
+                                            "Axes & text",
+                                            selectInput("VlnXTextAngle", label = "X-axis text angle:",
+                                                        choices = c("0°" = "0", "45°" = "45", "90°" = "90"),
+                                                        selected = "0"),
+                                            sliderInput("VlnXlabelSize", label = "X-axis text size (cluster labels):", min = 0, max = 20, value = 14),
+                                            sliderInput("VlnYlabelSize", label = "Y-axis text size (expression ticks):", min = 0, max = 20, value = 10)
+                                          ),
+                                          param_subgroup(
+                                            "Legend",
+                                            checkboxInput("VlnShowLegend", "Show legend", TRUE),
+                                            conditionalPanel(
+                                              condition = "input.VlnShowLegend == true",
+                                              sliderInput("VlnLegendNcol", "Legend columns:",
+                                                          min = 1, max = 4, value = 1, step = 1)
+                                            ),
+                                            uiOutput("VlnLegendHint.UI"),
+                                            p("Colors can be set in Cluster Colors (sidebar).",
+                                              style = "font-size: 11px; color: #5C636A; margin: 6px 0 0 0;")
                                           ),
                                           conditionalPanel(
-                                            condition = "input.VlnSplitPlot == true && input.VlnStackPlot == true && input.VlnFlipPlot != true",
-                                            p("Split violins in the stacked layout require Flip axes. Without it, split groups are shown side by side instead.",
-                                              style = "font-size: 11px; color: #92400E; margin: -4px 0 10px 0;")
+                                            condition = "output.Vlnplot_multiple_genes && input.VlnStackPlot != true",
+                                            param_subgroup(
+                                              "Panels",
+                                              selectInput("VlnNcol", label = "Panels per row:",
+                                                          choices = c("Auto" = "", "1" = "1", "2" = "2",
+                                                                      "3" = "3", "4" = "4", "5" = "5", "6" = "6"),
+                                                          selected = "")
+                                            )
                                           ),
-                                          conditionalPanel(
-                                            condition = "input.VlnSplitPlot == true",
-                                            uiOutput("VlnSplitColorHint.UI")
-                                          ),
-                                          conditionalPanel(
-                                            condition = "output.Vlnplot_multiple_genes",
-                                            checkboxInput("VlnStackPlot",label = "Stack Plot", FALSE)
-                                          ),
-                                          conditionalPanel(
-                                            condition = "output.Vlnplot_StackPlot",
-                                            checkboxInput("VlnFlipPlot",label = "Flip axes", FALSE)
-                                          ),
-                                          conditionalPanel(
-                                            condition = "output.Vlnplot_StackPlot && input.VlnSplitBy == 'None'",
-                                            selectInput("VlnFillBy","Color By:", choices = c(Feature = "feature", Cluster = "ident"))),
-                                          checkboxInput("VlnShowLegend", "Show legend", TRUE),
-                                          conditionalPanel(
-                                            condition = "input.VlnShowLegend == true",
-                                            sliderInput("VlnLegendNcol", "Legend columns:",
-                                                        min = 1, max = 4, value = 1, step = 1)
-                                          ),
-                                          uiOutput("VlnLegendHint.UI"),
-                                          sliderInput("VlnPointSize", label = "Point Size:", min = 0, max = 4, value = 0),
-                                          sliderInput("VlnPointAlpha", label = "Point Alpha:", min = 0, max = 1, value = 1),
-                                          sliderInput("VlnXlabelSize", label = "X Axis Label Size:", min = 0, max = 20, value = 14),
-                                          sliderInput("VlnYlabelSize", label = "Y Axis Label Size:", min = 0, max = 20, value = 10),
-                                          checkboxInput("VlnPlotMode",label = "Automatically adjust plotting area", TRUE),
-                                          uiOutput("vlnplot_size_ui")
+                                          param_subgroup(
+                                            "Canvas",
+                                            checkboxInput("VlnPlotMode", label = "Automatically adjust plotting area", TRUE),
+                                            uiOutput("vlnplot_size_ui")
+                                          )
                                         )
                                     )
                                   )
@@ -629,24 +819,16 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "dotplot_data", title = "Data Selection",
                                           icon_name = "database", color = "#3b82f6",
-                                          subtitle = "Genes to plot, the assay to read, and an optional grouping for panels.",
+                                          subtitle = "Genes to plot, the assay to read, and the grouping and split columns.",
                                           textAreaInput("DotGeneSymbol", "Gene Symbols:", value = "", height = '80px', resize = "vertical"),
                                           uiOutput("Dothints.UI"),
                                           withSpinner(uiOutput("DotAssays.UI"), proxy.height = "10px"),
+                                          withSpinner(uiOutput("DotClusterResolution.UI"), proxy.height = "10px"),
+                                          withSpinner(uiOutput("DotIdentsSelected.UI"), proxy.height = "10px"),
                                           withSpinner(uiOutput("DotSplitBy.UI"), proxy.height = "10px")
                                         ),
 
-                                        # Cluster Settings
-                                        param_group_collapse(
-                                          id = "dotplot_cluster", title = "Cluster Settings",
-                                          icon_name = "layer-group", color = "#10b981",
-                                          subtitle = "The grouping shown on the x-axis and which levels to keep.",
-                                          withSpinner(uiOutput("DotClusterResolution.UI"), proxy.height = "10px"),
-                                          withSpinner(uiOutput("DotIdentsSelected.UI"), proxy.height = "10px"),
-                                          checkboxInput("DotClusterIdents",label = "Cluster x-axis groups", FALSE)
-                                        ),
-
-                                        # Filter Cells
+                                        # Filter Cells (kept as its own card)
                                         param_group_collapse(
                                           id = "dotplot_filter", title = "Filter Cells",
                                           icon_name = "filter", color = "#8b5cf6",
@@ -659,18 +841,69 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "dotplot_plot", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
-                                          subtitle = "Axis orientation, colours, dot size, and the plotting area.",
-                                          checkboxInput("DotRotateAxis",label = "Rotate x-axis labels", FALSE),
-                                          checkboxInput("DotFlipCoordinate",label = "Flip axes", FALSE),
-                                          conditionalPanel(
-                                            condition = "output.DotPlot_Split_isNone",
-                                            colourpicker::colourInput("DotPlotLowestExprColor", "Pick Color for lowest expression:", "#E5E5E5", showColour = "both", palette = "square", width = "100%"),
-                                            colourpicker::colourInput("DotPlotHighestExprColor", "Pick Color for highest expression:", "#0000FF", showColour = "both", palette = "square", width = "100%")),
-                                          sliderInput("DotDotScale", label = "Dot Scale:", min = 1, max = 12, value = 6),
-                                          sliderInput("DotXlabelSize", label = "X Axis Label Size:", min = 0, max = 20, value = 14),
-                                          sliderInput("DotYlabelSize", label = "Y Axis Label Size:", min = 0, max = 20, value = 10),
-                                          checkboxInput("DotPlotMode",label = "Automatically adjust plotting area", TRUE),
-                                          uiOutput("dotplot_size_ui")
+                                          subtitle = "Layout, dots and colour, dot size, axis text, and the plotting area.",
+                                          param_subgroup(
+                                            "Layout & order",
+                                            checkboxInput("DotFlipCoordinate", label = "Flip axes", FALSE),
+                                            checkboxInput("DotClusterIdents", label = "Cluster x-axis groups (by similarity)", FALSE)
+                                          ),
+                                          param_subgroup(
+                                            "Dots & colour",
+                                            checkboxInput("DotScaleExpression", label = "Scale expression", TRUE),
+                                            conditionalPanel(
+                                              condition = "input.DotScaleExpression == true",
+                                              numericInput("DotColMin", label = "Colour scale minimum:", value = -2.5, step = 0.5),
+                                              numericInput("DotColMax", label = "Colour scale maximum:", value = 2.5, step = 0.5)
+                                            ),
+                                            conditionalPanel(
+                                              condition = "output.DotPlot_Split_isNone",
+                                              colourpicker::colourInput("DotPlotLowestExprColor", "Pick Color for lowest expression:", "#E5E5E5", showColour = "both", palette = "square", width = "100%"),
+                                              colourpicker::colourInput("DotPlotHighestExprColor", "Pick Color for highest expression:", "#0000FF", showColour = "both", palette = "square", width = "100%")
+                                            ),
+                                            conditionalPanel(
+                                              condition = "!output.DotPlot_Split_isNone",
+                                              p("Split by is set: dots are coloured by split level and the colour pickers are hidden.",
+                                                style = "font-size: 11px; color: #92400E; margin: -4px 0 10px 0;")
+                                            ),
+                                            sliderInput("DotDotMin", label = "Hide dots below (% cells expressing):", min = 0, max = 100, value = 0, step = 1)
+                                          ),
+                                          param_subgroup(
+                                            "Dot size",
+                                            sliderInput("DotDotScale", label = "Dot scale:", min = 1, max = 12, value = 6),
+                                            selectInput("DotScaleBy", label = "Scale dot size by:",
+                                                        choices = c("Radius" = "radius", "Size" = "size"),
+                                                        selected = "radius"),
+                                            numericInput("DotScaleMin", label = "Minimum size clamp (% expressed, blank = auto):", value = NA, min = 0, max = 100, step = 1),
+                                            numericInput("DotScaleMax", label = "Maximum size clamp (% expressed, blank = auto):", value = NA, min = 0, max = 100, step = 1)
+                                          ),
+                                          param_subgroup(
+                                            "Axes & text",
+                                            selectInput("DotXTextAngle", label = "X-axis text angle:",
+                                                        choices = c("0°" = "0", "45°" = "45", "90°" = "90"),
+                                                        selected = "0"),
+                                            sliderInput("DotXlabelSize", label = "X-axis text size (cluster labels):", min = 0, max = 20, value = 14),
+                                            sliderInput("DotYlabelSize", label = "Y-axis text size (cluster labels):", min = 0, max = 20, value = 10)
+                                          ),
+                                          param_subgroup(
+                                            "Legend",
+                                            checkboxInput("DotShowLegend", label = "Show legend", TRUE),
+                                            conditionalPanel(
+                                              condition = "input.DotShowLegend == true",
+                                              selectInput("DotLegendPos", label = "Legend position:",
+                                                          choices = c("Right" = "right", "Top" = "top", "Bottom" = "bottom"),
+                                                          selected = "right")
+                                            ),
+                                            conditionalPanel(
+                                              condition = "!output.DotPlot_Split_isNone",
+                                              p("Split by is set: only the Percent Expressed size legend is shown.",
+                                                style = "font-size: 11px; color: #92400E; margin: 6px 0 0 0;")
+                                            )
+                                          ),
+                                          param_subgroup(
+                                            "Canvas",
+                                            checkboxInput("DotPlotMode", label = "Automatically adjust plotting area", TRUE),
+                                            uiOutput("dotplot_size_ui")
+                                          )
                                         )
                                     )
                                   )
@@ -697,18 +930,11 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "heatmap_data", title = "Data Selection",
                                           icon_name = "database", color = "#3b82f6",
-                                          subtitle = "Genes to plot and the assay and slot used for the heatmap.",
+                                          subtitle = "Genes to plot, the assay and slot used for the heatmap, and the grouping shown across the columns.",
                                           textAreaInput("HeatmapGeneSymbol", "Gene Symbols:", value = "", height = '80px', resize = "vertical"),
                                           uiOutput("Heatmaphints.UI"),
                                           withSpinner(uiOutput("HeatmapAssays.UI"), proxy.height = "10px"),
-                                          withSpinner(uiOutput("HeatmapAssaySlots.UI"), proxy.height = "10px")
-                                        ),
-
-                                        # Cluster Settings
-                                        param_group_collapse(
-                                          id = "heatmap_cluster", title = "Cluster Settings",
-                                          icon_name = "layer-group", color = "#10b981",
-                                          subtitle = "The grouping shown across the columns and which levels to keep.",
+                                          withSpinner(uiOutput("HeatmapAssaySlots.UI"), proxy.height = "10px"),
                                           withSpinner(uiOutput("HeatmapClusterResolution.UI"), proxy.height = "10px"),
                                           withSpinner(uiOutput("HeatmapIdentsSelected.UI"), proxy.height = "10px")
                                         ),
@@ -717,16 +943,56 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "heatmap_plot", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
-                                          subtitle = "Text size and placement, group bar height, line width, plotting area.",
-                                          sliderInput("HeatmapTextSize", label = "Cluster Text Size:", min = 1, max = 20, value = 6, step = 0.5),
-                                          sliderInput("HeatmapTextHjust", label = "Cluster Text Hjust:", min = -10, max = 20, value = 0, step = 0.5),
-                                          sliderInput("HeatmapTextVjust", label = "Cluster Text Vjust:", min = -5, max = 5, value = 0, step = 0.1),
-                                          sliderInput("HeatmapTextRatateAngle", label = "Cluster Text Rotate Angle:", min = -90, max = 90, value = 0, step = 1),
-                                          sliderInput("HeatmapGroupBarHeight", label = "Cluster Group Bar Height:", min = 0, max = 0.1, value = 0.04, step = 0.01),
-                                          sliderInput("HeatmapLineWidth", label = "Line Width:", min = 1, max = 10, value = 1),
-                                          sliderInput("HeatmapFeatureTextSize", label = "Feature Text Size:", min = 0, max = 20, value = 10),
-                                          checkboxInput("HeatmapPlotMode",label = "Automatically adjust plotting area", TRUE),
-                                          uiOutput("heatmap_size_ui")
+                                          subtitle = "Colour scale, group bar and separators, labels, and the plotting area.",
+                                          param_subgroup(
+                                            "Colour scale",
+                                            numericInput("HeatmapDispMin", label = "Display minimum:", value = -2.5, step = 0.5),
+                                            numericInput("HeatmapDispMax", label = "Display maximum (blank = auto):", value = NA, step = 0.5)
+                                          ),
+                                          param_subgroup(
+                                            "Group bar & separators",
+                                            checkboxInput("HeatmapShowGroupBar", label = "Show group bar", TRUE),
+                                            conditionalPanel(
+                                              condition = "input.HeatmapShowGroupBar == true",
+                                              sliderInput("HeatmapGroupBarHeight", label = "Cluster group bar height:", min = 0, max = 0.1, value = 0.04, step = 0.01),
+                                              checkboxInput("HeatmapShowClusterLabel", label = "Show cluster labels", TRUE)
+                                            ),
+                                            checkboxInput("HeatmapDrawLines", label = "Draw lines between groups", TRUE),
+                                            conditionalPanel(
+                                              condition = "input.HeatmapDrawLines == true",
+                                              sliderInput("HeatmapLineWidth", label = "Group gap width (cells):", min = 1, max = 10, value = 1)
+                                            )
+                                          ),
+                                          conditionalPanel(
+                                            condition = "input.HeatmapShowGroupBar == true && input.HeatmapShowClusterLabel == true",
+                                            param_subgroup(
+                                              "Cluster labels",
+                                              sliderInput("HeatmapTextSize", label = "Cluster label size:", min = 1, max = 20, value = 6, step = 0.5),
+                                              sliderInput("HeatmapTextHjust", label = "Cluster label horizontal adjustment:", min = -10, max = 20, value = 0, step = 0.5),
+                                              sliderInput("HeatmapTextVjust", label = "Cluster label vertical adjustment:", min = -5, max = 5, value = 0, step = 0.1),
+                                              sliderInput("HeatmapTextRatateAngle", label = "Cluster label angle:", min = -90, max = 90, value = 0, step = 1)
+                                            )
+                                          ),
+                                          param_subgroup(
+                                            "Feature labels",
+                                            sliderInput("HeatmapFeatureTextSize", label = "Feature label size:", min = 0, max = 20, value = 10)
+                                          ),
+                                          param_subgroup(
+                                            "Legend",
+                                            checkboxInput("HeatmapShowLegend", label = "Show legend", TRUE),
+                                            conditionalPanel(
+                                              condition = "input.HeatmapShowLegend == true",
+                                              selectInput("HeatmapLegendPos", label = "Legend position:",
+                                                          choices = c("Right" = "right", "Top" = "top", "Bottom" = "bottom"),
+                                                          selected = "right")
+                                            )
+                                          ),
+                                          param_subgroup(
+                                            "Canvas",
+                                            checkboxInput("HeatmapRaster", label = "Rasterize heatmap", TRUE),
+                                            checkboxInput("HeatmapPlotMode", label = "Automatically adjust plotting area", TRUE),
+                                            uiOutput("heatmap_size_ui")
+                                          )
                                         )
                                     )
                                   )
@@ -753,33 +1019,42 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "avgheatmap_data", title = "Data Selection",
                                           icon_name = "database", color = "#3b82f6",
-                                          subtitle = "Genes to plot and the assay used for the averaged values.",
+                                          subtitle = "Genes to plot, the assay used for the averaged values, and the grouping averaged over.",
                                           textAreaInput("AveragedHeatmapGeneSymbol", "Gene Symbols:", value = "", height = '80px', resize = "vertical"),
                                           uiOutput("AveragedHeatmaphints.UI"),
-                                          withSpinner(uiOutput("AveragedHeatmapAssays.UI"), proxy.height = "10px")
-                                        ),
-
-                                        # Cluster Settings
-                                        param_group_collapse(
-                                          id = "avgheatmap_cluster", title = "Cluster Settings",
-                                          icon_name = "layer-group", color = "#10b981",
-                                          subtitle = "The grouping averaged over, plus optional clustering of rows and columns.",
+                                          withSpinner(uiOutput("AveragedHeatmapAssays.UI"), proxy.height = "10px"),
                                           withSpinner(uiOutput("AveragedHeatmapClusterResolution.UI"), proxy.height = "10px"),
-                                          withSpinner(uiOutput("AveragedHeatmapIdentsSelected.UI"), proxy.height = "10px"),
-                                          checkboxInput("AveragedHeatmapClusterClusters",label = "Cluster Clusters", FALSE),
-                                          checkboxInput("AveragedHeatmapClusterFeatures",label = "Cluster Features", FALSE)
+                                          withSpinner(uiOutput("AveragedHeatmapIdentsSelected.UI"), proxy.height = "10px")
                                         ),
 
                                         # Plot Options
                                         param_group_collapse(
                                           id = "avgheatmap_plot", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
-                                          subtitle = "Text sizes and rotation, and the plotting area.",
-                                          sliderInput("AveragedHeatmapClusterTextSize", label = "Cluster Text Size:", min = 1, max = 30, value = 12),
-                                          sliderInput("AveragedHeatmapClusterTextRatateAngle", label = "Cluster Text Rotate Angle:", min = -90, max = 90, value = 45),
-                                          sliderInput("AveragedHeatmapFeatureTextSize", label = "Feature Text Size:", min = 1, max = 20, value = 10),
-                                          checkboxInput("AveragedHeatmapPlotMode",label = "Automatically adjust plotting area", TRUE),
-                                          uiOutput("averagedheatmap_size_ui")
+                                          subtitle = "Ordering, colour scale, labels and border, and the plotting area.",
+                                          param_subgroup(
+                                            "Ordering",
+                                            checkboxInput("AveragedHeatmapClusterClusters", label = "Cluster clusters (columns)", FALSE),
+                                            checkboxInput("AveragedHeatmapClusterFeatures", label = "Cluster features (rows)", FALSE)
+                                          ),
+                                          param_subgroup(
+                                            "Colour scale",
+                                            numericInput("AveragedHeatmapRangeMin", label = "Z-score colour range minimum:", value = -2, step = 0.5),
+                                            numericInput("AveragedHeatmapRangeMax", label = "Z-score colour range maximum:", value = 2, step = 0.5)
+                                          ),
+                                          param_subgroup(
+                                            "Labels & border",
+                                            sliderInput("AveragedHeatmapClusterTextSize", label = "Cluster text size:", min = 1, max = 30, value = 12),
+                                            sliderInput("AveragedHeatmapClusterTextRatateAngle", label = "Cluster text angle:", min = -90, max = 90, value = 45),
+                                            sliderInput("AveragedHeatmapFeatureTextSize", label = "Feature text size:", min = 1, max = 20, value = 10),
+                                            checkboxInput("AveragedHeatmapShowRowNames", label = "Show feature names", TRUE),
+                                            checkboxInput("AveragedHeatmapBorder", label = "Draw cell borders", FALSE)
+                                          ),
+                                          param_subgroup(
+                                            "Canvas",
+                                            checkboxInput("AveragedHeatmapPlotMode", label = "Automatically adjust plotting area", TRUE),
+                                            uiOutput("averagedheatmap_size_ui")
+                                          )
                                         )
                                     )
                                   )
@@ -806,18 +1081,11 @@ explorer_body_ui <- function(tab_list){
                                           param_group_collapse(
                                             id = "ridgeplot_data", title = "Data Selection",
                                             icon_name = "database", color = "#3b82f6",
-                                            subtitle = "Genes to plot, the assay to read, and the slot.",
+                                            subtitle = "Genes to plot, the assay and slot to read, and the grouping shown along the y-axis.",
                                             textAreaInput("RidgeplotGeneSymbol", "Gene Symbols:", value = "", height = '80px', resize = "vertical"),
                                             uiOutput("Ridgeplothints.UI"),
                                             withSpinner(uiOutput("RidgeplotAssays.UI"), proxy.height = "10px"),
-                                            withSpinner(uiOutput("RidgeplotAssaySlots.UI"), proxy.height = "10px")
-                                          ),
-
-                                          # Cluster Settings
-                                          param_group_collapse(
-                                            id = "ridgeplot_cluster", title = "Cluster Settings",
-                                            icon_name = "layer-group", color = "#10b981",
-                                            subtitle = "The grouping shown along the y-axis and which levels to keep.",
+                                            withSpinner(uiOutput("RidgeplotAssaySlots.UI"), proxy.height = "10px"),
                                             withSpinner(uiOutput("RidgeplotClusterResolution.UI"), proxy.height = "10px"),
                                             withSpinner(uiOutput("RidgeplotIdentsSelected.UI"), proxy.height = "10px")
                                           ),
@@ -826,21 +1094,59 @@ explorer_body_ui <- function(tab_list){
                                           param_group_collapse(
                                             id = "ridgeplot_plot", title = "Plot Options",
                                             icon_name = "sliders-h", color = "#f59e0b",
-                                            subtitle = "Panel layout, stacking, colour source, and axis label sizes.",
-                                            conditionalPanel(
-                                              condition = "output.Ridgeplot_stack_NotSelected",
-                                              sliderInput("RidgeplotNumberOfColumns", label = "Number of columns:", min = 1, max = 10, value = 1)),
+                                            subtitle = "Panel layout, expression axis, axis text, panel titles, and the plotting area.",
+                                            param_subgroup(
+                                              "Layout",
+                                              conditionalPanel(
+                                                condition = "output.Ridgeplot_stack_show",
+                                                checkboxInput("RidgeplotStackPlot", label = "Stack Plot", FALSE)
+                                              ),
+                                              conditionalPanel(
+                                                condition = "input.RidgeplotStackPlot",
+                                                selectInput("RidgeplotFillBy", "Color By:", choices = c(Feature = "feature", Cluster = "ident"))
+                                              ),
+                                              conditionalPanel(
+                                                condition = "output.Ridgeplot_stack_show && output.Ridgeplot_stack_NotSelected",
+                                                sliderInput("RidgeplotNumberOfColumns", label = "Number of columns:", min = 1, max = 10, value = 1)
+                                              ),
+                                              conditionalPanel(
+                                                condition = "input.RidgeplotStackPlot != true",
+                                                selectInput("RidgeplotSort", "Cluster order:",
+                                                            choices = c("Metadata order" = "FALSE",
+                                                                        "Increasing expression" = "increasing",
+                                                                        "Decreasing expression" = "decreasing"),
+                                                            selected = "FALSE")
+                                              )
+                                            ),
+                                            param_subgroup(
+                                              "Expression axis",
+                                              checkboxInput("RidgeplotLog", label = "Log10 expression axis", FALSE),
+                                              conditionalPanel(
+                                                condition = "input.RidgeplotStackPlot != true && input.RidgeplotLog != true",
+                                                numericInput("RidgeplotXMax", label = "Expression axis maximum (blank = auto):", value = NA, min = 0, step = 0.5)
+                                              ),
+                                              conditionalPanel(
+                                                condition = "output.Ridgeplot_stack_show",
+                                                checkboxInput("RidgeplotSameXLims", label = "Same expression-axis limits", FALSE)
+                                              )
+                                            ),
+                                            param_subgroup(
+                                              "Axes & text",
+                                              sliderInput("RidgeplotXlabelSize", label = "X-axis text size (expression ticks):", min = 0, max = 20, value = 14),
+                                              sliderInput("RidgeplotYlabelSize", label = "Y-axis text size (cluster labels):", min = 0, max = 20, value = 10)
+                                            ),
                                             conditionalPanel(
                                               condition = "output.Ridgeplot_stack_show",
-                                              checkboxInput("RidgeplotStackPlot",label = "Stack Plot", FALSE)),
-                                            conditionalPanel(
-                                              condition = "input.RidgeplotStackPlot",
-                                              selectInput("RidgeplotFillBy","Color By:", choices = c(Feature = "feature", Cluster = "ident"))
+                                              param_subgroup(
+                                                "Panels",
+                                                sliderInput("RidgeplotTitleSize", label = "Panel title size:", min = 8, max = 32, value = 14, step = 1)
+                                              )
                                             ),
-                                            sliderInput("RidgeplotXlabelSize", label = "X Axis Label Size:", min = 0, max = 20, value = 14),
-                                            sliderInput("RidgeplotYlabelSize", label = "Y Axis Label Size:", min = 0, max = 20, value = 10),
-                                            checkboxInput("RidgeplotPlotMode",label = "Automatically adjust plotting area", TRUE),
-                                            uiOutput("ridgeplot_size_ui")
+                                            param_subgroup(
+                                              "Canvas",
+                                              checkboxInput("RidgeplotPlotMode", label = "Automatically adjust plotting area", TRUE),
+                                              uiOutput("ridgeplot_size_ui")
+                                            )
                                           )
                                       )
                                     )
@@ -2249,7 +2555,10 @@ explorer_body_ui <- function(tab_list){
                                        class = "box-body",
                                        style = "padding: 20px;",
                                        withSpinner(uiOutput("FeaturesDataframeAssays.UI"), proxy.height = "10px"),
-                                       withSpinner(DT::dataTableOutput('dataset_features'))
+                                       div(
+                                         class = "se-dt-wrap",
+                                         withSpinner(DT::dataTableOutput('dataset_features'))
+                                       )
                                      )
                                    )
                                  )
@@ -2279,10 +2588,7 @@ explorer_body_ui <- function(tab_list){
                                        class = "box-body",
                                        style = "padding: 20px;",
                                        withSpinner(tagList(
-                                         div(style = "margin-bottom: 15px; text-align: right;",
-                                           downloadButton("download_meta_data", "Download", icon = shiny::icon("file-arrow-down"),
-                                                         class = "btn-default btn-action")
-                                         ),
+                                         downloadButton("download_meta_data", "Download", class = "meta-download-btn"),
                                          DT::dataTableOutput('dataset_meta')
                                        ))
                                      )
@@ -2444,20 +2750,56 @@ explorer_global_css <- function() {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
           }
 
-          /* Reserve the vertical scrollbar so auto-sized plots cannot feed a
-             scrollbar-appears/disappears loop back into their measured width. */
+          /* Keep the document's vertical scrollbar slot permanently reserved.
+             The document (html) is the real scroll container: AdminLTE's
+             app.js sets the heights of body, html and .wrapper to auto, so
+             `.wrapper` never scrolls itself and a gutter reserved on it would
+             only take 15px away from every page. A permanent root slot keeps
+             the page width constant whether or not the scrollbar thumb is
+             shown, so auto-sized plots cannot feed a scrollbar shift back
+             into their measured width and short / tall pages line up. */
           html {
             overflow-y: scroll;
             scrollbar-gutter: stable;
           }
 
-          /* AdminLTE scrolls .wrapper (height: 100%; overflow-y: auto) instead
-             of the document, so the gutter has to be reserved there as well -
-             otherwise the wrapper's own scrollbar appearing / disappearing
-             still shifts the content width (and every auto-sized plot) by
-             ~17px and keeps retriggering the render. */
-          .wrapper {
-            scrollbar-gutter: stable;
+          /* Make html the ONLY vertical scroll container. AdminLTE gives both
+             body and .wrapper `overflow-y: auto`; on any page whose content
+             is shorter than the minimum height (content-wrapper min-height =
+             max(window - header, sidebar height), set by AdminLTE's fix()),
+             the absolutely positioned .main-sidebar sticks out ~10px below
+             .wrapper, so .wrapper (and then body) grew a second scrollbar
+             with an almost full-height thumb next to the document scrollbar.
+             `overflow-x: clip` keeps wide content from widening the page and,
+             unlike `hidden`, lets `overflow-y: visible` stay visible, so the
+             10px sidebar overhang simply becomes part of the document scroll
+             instead of creating a nested scroll container. */
+          html body {
+            overflow-x: clip;
+            overflow-y: visible;
+          }
+
+          html .wrapper {
+            overflow-x: clip;
+            overflow-y: visible;
+          }
+
+          /* Bootstrap's modal scrollbar compensation assumes body owns the
+             vertical scrollbar: it compares document.body.clientWidth with
+             window.innerWidth and, when the modal opens, writes an inline
+             padding-right (the scrollbar width) on body and fixed navbars.
+             Here the permanent scrollbar belongs to html (overflow-y: scroll +
+             scrollbar-gutter: stable) and does not disappear when a modal
+             opens, so that compensation only shifts the page left and leaves
+             an empty gutter next to the real scrollbar that looks like a
+             second scrollbar slot. Neutralise it while a modal is open. */
+          html body.modal-open {
+            padding-right: 0 !important;
+          }
+
+          html body.modal-open .navbar-fixed-top,
+          html body.modal-open .navbar-fixed-bottom {
+            padding-right: 0 !important;
           }
 
           /* Sidebar menu: compact spacing */
@@ -2558,6 +2900,57 @@ explorer_global_css <- function() {
           .se-dt-wrap table.dataTable td {
             white-space: normal;
             overflow-wrap: break-word;
+          }
+
+          /* Cell Metadata toolbar: the Shiny Download button is moved into
+             the DataTables button bar next to the built-in Copy button.
+             Lay the two out in one flex row with a small gap and restyle the
+             download link to match the DataTables .dt-button look instead of
+             the larger Bootstrap/app action-button style. */
+          #dataset_meta div.dt-buttons {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+          }
+
+          #dataset_meta div.dt-buttons > .dt-button {
+            margin: 0 !important;
+          }
+
+          #download_meta_data.meta-download-btn {
+            display: inline-block !important;
+            box-sizing: border-box !important;
+            margin: 0 !important;
+            padding: 0.5em 1em !important;
+            border: 1px solid rgba(0, 0, 0, 0.3) !important;
+            border-radius: 2px !important;
+            background-color: rgba(0, 0, 0, 0.1) !important;
+            background-image: linear-gradient(to bottom, rgba(230, 230, 230, 0.1) 0%, rgba(0, 0, 0, 0.1) 100%) !important;
+            color: inherit !important;
+            font-family: inherit !important;
+            font-size: 0.88em !important;
+            font-weight: 400 !important;
+            line-height: 1.6em !important;
+            white-space: nowrap;
+            text-decoration: none !important;
+            box-shadow: none !important;
+            cursor: pointer;
+          }
+
+          #download_meta_data.meta-download-btn:hover,
+          #download_meta_data.meta-download-btn:focus,
+          #download_meta_data.meta-download-btn:active {
+            border-color: #666 !important;
+            background-color: rgba(0, 0, 0, 0.1) !important;
+            background-image: linear-gradient(to bottom, rgba(153, 153, 153, 0.1) 0%, rgba(0, 0, 0, 0.1) 100%) !important;
+            color: inherit !important;
+            text-decoration: none !important;
+            box-shadow: none !important;
+          }
+
+          #download_meta_data.meta-download-btn:focus {
+            outline: 2px solid rgb(53, 132, 228) !important;
+            outline-offset: 0 !important;
           }
 
           /* One result card holds the three analyses as tabs. */
@@ -2806,6 +3199,175 @@ explorer_global_css <- function() {
           .skin-blue .main-header .logo,
           .skin-blue .main-header .logo:hover {
             background-color: #256b8e !important;
+          }
+
+          /* Current-dataset summary in the top-right header: centre it
+             vertically in the 50px header regardless of the surrounding
+             navbar link padding, and keep it on one line with an ellipsis
+             when the viewport is narrow. */
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-header-status {
+            display: flex;
+            align-items: center;
+            height: 50px;
+            max-width: 42vw;
+            padding: 0 12px 0 4px;
+          }
+
+          .main-header .se-header-status > #header_status {
+            display: flex;
+            align-items: center;
+            min-width: 0;
+            max-width: 100%;
+          }
+
+          .main-header .se-header-status-text {
+            display: block;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: #eaf2f8;
+            font-size: 12px;
+            line-height: 1.2;
+          }
+
+          .main-header .se-header-status-text.is-empty {
+            color: #dfe6ec;
+          }
+
+          /* GitHub repositories dropdown (custom header menu): no AdminLTE
+             header row or notification badge, a narrower light-blue panel,
+             and pill-shaped link rows with hover/focus feedback. */
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu {
+            position: relative;
+          }
+
+          .main-header .se-github-menu > .dropdown-toggle {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 50px;
+            padding: 0 15px;
+            color: #ffffff;
+            transition: background-color 0.15s ease, color 0.15s ease;
+          }
+
+          .main-header .se-github-menu > .dropdown-toggle:hover,
+          .main-header .se-github-menu.open > .dropdown-toggle {
+            background-color: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+            text-decoration: none;
+          }
+
+          .main-header .se-github-menu > .dropdown-toggle:focus-visible {
+            outline: 2px solid rgba(255, 255, 255, 0.85);
+            outline-offset: -2px;
+            background-color: rgba(255, 255, 255, 0.14);
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu > .dropdown-menu {
+            position: absolute;
+            top: 100%;
+            right: 0;
+            left: auto;
+            width: 215px;
+            min-width: 195px;
+            max-width: min(230px, calc(100vw - 24px));
+            margin: 2px 0 0 0;
+            padding: 6px;
+            background-color: #EAF4FB;
+            border: 1px solid #B9D6E8;
+            border-radius: 6px;
+            box-shadow: 0 6px 16px rgba(37, 107, 142, 0.18);
+            overflow: visible;
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu > .dropdown-menu::before {
+            content: '';
+            position: absolute;
+            top: -6px;
+            right: 19px;
+            width: 10px;
+            height: 10px;
+            background-color: #EAF4FB;
+            border-left: 1px solid #B9D6E8;
+            border-top: 1px solid #B9D6E8;
+            transform: rotate(45deg);
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu > .dropdown-menu > li {
+            margin: 0;
+            padding: 0;
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu .menu {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            max-height: none;
+            overflow: visible;
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu .menu > li {
+            margin: 0;
+            padding: 0;
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu .menu > li + li {
+            margin-top: 2px;
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu .menu > li > a.se-github-link {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 9px 10px;
+            border-radius: 4px;
+            color: #1F3A4D;
+            font-size: 13px;
+            line-height: 1.4;
+            text-decoration: none;
+            white-space: nowrap;
+            transition: background-color 0.15s ease, color 0.15s ease;
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu .menu > li > a.se-github-link:hover,
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu .menu > li > a.se-github-link:focus {
+            background-color: #D4E9F5;
+            color: #12384B;
+            text-decoration: none;
+          }
+
+          .main-header .navbar-custom-menu > .navbar-nav > li.se-github-menu .menu > li > a.se-github-link:focus-visible {
+            outline: 2px solid #1D4ED8;
+            outline-offset: -2px;
+          }
+
+          .main-header .se-github-menu .se-github-item-icon {
+            flex: 0 0 15px;
+            width: 15px;
+            text-align: center;
+            color: #256b8e;
+            font-size: 14px;
+          }
+
+          .main-header .se-github-menu .se-github-item-label {
+            flex: 1 1 auto;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+
+          .main-header .se-github-menu .se-github-external-icon {
+            flex: 0 0 auto;
+            margin-left: 4px;
+            color: #256b8e;
+            font-size: 10px;
+            opacity: 0.8;
+          }
+
+          .main-header .se-github-menu .menu > li > a.se-github-link:hover .se-github-external-icon {
+            opacity: 1;
           }
 
           .sidebar-menu .treeview-menu > li > a {
@@ -3810,24 +4372,6 @@ explorer_global_scripts <- function() {
             }).observe(document.body, { childList: true, subtree: true });
           })();
         ", param_hints_js(param_hints()), param_option_hints_js(param_option_hints())))),
-        # Hide the notification count bubble in the header. Anchored on
-        # .main-header instead of an exact DOM path: the old selector threw a
-        # TypeError as soon as the header markup changed, and the count badge
-        # is the only .label that sits directly under a dropdown toggle.
-        tags$script(HTML("
-          (function() {
-            function hideHeaderBadges() {
-              var header = document.querySelector('.main-header');
-              if (!header) return;
-              header.querySelectorAll('.dropdown-toggle > .label').forEach(function(el) {
-                el.style.visibility = 'hidden';
-              });
-            }
-            hideHeaderBadges();
-            document.addEventListener('DOMContentLoaded', hideHeaderBadges);
-            if (window.jQuery) { jQuery(document).on('shiny:connected', hideHeaderBadges); }
-          })();
-        ")),
         tags$script(HTML("
           (function() {
             var lastWidth = null;
@@ -4035,6 +4579,115 @@ explorer_global_head <- function() {
   )
 }
 
+#' Header dataset-status item for shinydashboard
+#'
+#' Returns the top-level `<li>` item that hosts the current-dataset summary
+#' (`uiOutput("header_status")`) in the dashboard header. Shared by
+#' SeuratExplorer and SeuratExplorerServer so both packages render the same
+#' header markup and pick up the `.se-header-status` styles from
+#' `explorer_global_css()`.
+#'
+#' @return A `shiny.tag` `<li>` element accepted by
+#'   `shinydashboard::dashboardHeader()`.
+#' @export
+explorer_header_status_item <- function() {
+  tags$li(class = "dropdown se-header-status", uiOutput("header_status"))
+}
+
+#' Header dataset-status text
+#'
+#' Builds the compact one-line dataset summary shown by the `header_status`
+#' output: project/sample name, cell and feature counts, default assay and the
+#' current-session modification counter. When `label` is `NULL` or empty the
+#' "No dataset loaded" placeholder is returned instead. The span carries the
+#' shared `.se-header-status-text` classes and a `title` attribute with the
+#' full summary for hover when the text is truncated on narrow windows.
+#'
+#' @param label Character scalar with the sample/project label, or `NULL`/empty
+#'   for the empty state.
+#' @param cells,features Numeric cell and feature counts (used when `label` is
+#'   supplied).
+#' @param assay Character scalar with the default assay name.
+#' @param modified Modification counter for the current session.
+#' @return A `shiny.tag` `<span>` element.
+#' @export
+explorer_header_status_ui <- function(label = NULL, cells = 0, features = 0,
+                                      assay = "-", modified = 0L) {
+  if (is.null(label) || length(label) != 1L || is.na(label) || !nzchar(label)) {
+    return(tags$span(class = "se-header-status-text is-empty",
+                     title = "No dataset loaded",
+                     "No dataset loaded"))
+  }
+  if (length(assay) != 1L || is.na(assay) || !nzchar(assay)) assay <- "-"
+  if (is.null(modified) || length(modified) != 1L || is.na(modified)) {
+    modified <- 0L
+  }
+  status_text <- paste0(label, " \u00b7 ",
+                        format(cells, big.mark = ","), " cells \u00b7 ",
+                        format(features, big.mark = ","), " features \u00b7 ",
+                        "assay ", assay, " \u00b7 modified ", modified)
+  tags$span(
+    class = "se-header-status-text",
+    title = status_text,
+    tags$b(label), " \u00b7 ",
+    format(cells, big.mark = ","), " cells \u00b7 ",
+    format(features, big.mark = ","), " features \u00b7 ",
+    "assay ", tags$b(assay),
+    " \u00b7 modified ", tags$b(modified)
+  )
+}
+
+#' Shared GitHub repositories menu for the dashboard header
+#'
+#' Returns the custom `<li class="dropdown se-github-menu">` item with links to
+#' the SeuratExplorer and SeuratExplorerServer repositories. Used by both
+#' SeuratExplorer and SeuratExplorerServer so the dropdown markup and the
+#' `.se-github-menu` styles in `explorer_global_css()` cannot drift apart
+#' between the two packages.
+#'
+#' @return A `shiny.tag` `<li>` element accepted by
+#'   `shinydashboard::dashboardHeader()`.
+#' @export
+explorer_github_menu_ui <- function() {
+  repo_item <- function(text, href) {
+    tags$li(
+      tags$a(
+        href = href,
+        target = "_blank",
+        rel = "noopener noreferrer",
+        class = "se-github-link",
+        shiny::icon("github", class = "se-github-item-icon"),
+        tags$span(class = "se-github-item-label", text),
+        shiny::icon("arrow-up-right-from-square", class = "se-github-external-icon")
+      )
+    )
+  }
+  tags$li(
+    class = "dropdown se-github-menu",
+    tags$a(
+      href = "#",
+      class = "dropdown-toggle",
+      `data-toggle` = "dropdown",
+      `aria-haspopup` = "true",
+      `aria-expanded` = "false",
+      `aria-label` = "GitHub repositories",
+      title = "GitHub repositories",
+      shiny::icon("github")
+    ),
+    tags$ul(
+      class = "dropdown-menu",
+      `aria-label` = "GitHub repositories",
+      tags$li(
+        tags$ul(
+          class = "menu",
+          repo_item("Seurat Explorer", "https://github.com/fentouxungui/SeuratExplorer"),
+          repo_item("Seurat Explorer Server", "https://github.com/fentouxungui/SeuratExplorerServer")
+        )
+      )
+    )
+  )
+}
+
 #' UI
 #' @import shiny shinydashboard shinyWidgets
 #' @export
@@ -4043,20 +4696,10 @@ explorer_global_head <- function() {
 #' ui()
 #'
 ui <-  function(){
-  # shinydashboard::notificationItem: the default function can not open link
-  # to make a new function: refer to: https://forum.posit.co/t/shinydashboard-notification-item-with-link-in-new-tab/37580/2
-  notificationItemWithAttr <- function(text, icon = shiny::icon("warning"), status = "success", href = NULL, ...) {
-    if (is.null(href)){href <- "#"}
-    icon <- shiny::tagAppendAttributes(icon, class = paste0("text-",status))
-    shiny::tags$li(a(href = href, icon, text, ...))
-  }
-
   # Header ----
   header <- shinydashboard::dashboardHeader(title = p(strong(em("Seurat Explorer"))),
-                           tags$li(class = "dropdown", uiOutput("header_status")),
-                           shinydashboard::dropdownMenu(type = "notifications", icon = shiny::icon("github"), headerText = "R packages on Github:",
-                                        notificationItemWithAttr(icon = shiny::icon("github"), status = "info", text = "Seurat Explorer", href = "https://github.com/fentouxungui/SeuratExplorer", target = "_blank"),
-                                        notificationItemWithAttr(icon = shiny::icon("github"), status = "info", text = "Seurat Explorer Server", href = "https://github.com/fentouxungui/SeuratExplorerServer", target = "_blank")))
+                           explorer_header_status_item(),
+                           explorer_github_menu_ui())
 
   # Sidebar ----
   sidebar <- shinydashboard::dashboardSidebar(

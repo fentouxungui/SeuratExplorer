@@ -2995,6 +2995,166 @@ save_cached_plot <- function(cache, key, file, dpi = getOption("SeuratExplorerPd
 }
 
 
+#' Compute the padded axis range for the minimal arrow-axis styles
+#'
+#' @description Starts from Seurat FeaturePlot's axis limits
+#'   (`c(floor(min), ceiling(max))` of the full embedding) and pads each side
+#'   by `pad` of the resulting span, mirroring ggplot2's default 5% expansion
+#'   used by Seurat DimPlot. The padded range is used for the arrow geometry
+#'   and for the panel scale limits so the arrows sit slightly outside the
+#'   plotted cells instead of touching the outermost points.
+#'
+#' @param x,y Numeric vectors with the full-embedding coordinates of all cells
+#'   (never a single split subset, so all panels share the same range).
+#' @param pad Fraction of the floored/ceiled span added on each side (0.05).
+#' @return For a single vector, a numeric vector of length 2; when both `x` and
+#'   `y` are given, a list with elements `x` and `y`.
+#' @noRd
+arrowAxisRange <- function(x, y = NULL, pad = 0.05) {
+  one <- function(v) {
+    r <- range(v, na.rm = TRUE)
+    if (!all(is.finite(r))) return(c(NA_real_, NA_real_))
+    r <- c(floor(r[1]), ceiling(r[2]))
+    span <- diff(r)
+    c(r[1] - pad * span, r[2] + pad * span)
+  }
+  if (is.null(y)) return(one(x))
+  list(x = one(x), y = one(y))
+}
+
+#' Add the minimal arrow-axis look to a DimPlot (plot style "arrows")
+#'
+#' @description
+#' Replaces the standard axes of a `Seurat::DimPlot()` ggplot with a
+#' `theme_void()` panel carrying two arrow segments (and their axis labels)
+#' in the bottom-left corner, drawn in data coordinates. The arrow length is
+#' a fraction of the axis range of the plotted data.
+#'
+#' @param p A `ggplot` object returned by
+#'   `Seurat::DimPlot(..., combine = FALSE)[[1]]`.
+#' @param axis_labels Character vector of length 2 with the axis labels
+#'   (e.g. `c("UMAP 1", "UMAP 2")`).
+#' @param split_var Optional column name of the split (facet) variable. When
+#'   given, the arrows are attached to the panel levels selected through
+#'   `split_levels` / `all_panels`.
+#' @param split_levels Levels of the split variable, in plotting order.
+#' @param arrow_frac Length of each arrow as a fraction of that axis' range
+#'   (0.382 = 1 - 0.618, the default).
+#' @param line_width,head_size Arrow line width and head length (cm).
+#' @param text_size Font size of the axis labels (ggplot2 `size` units).
+#' @param show_labels Logical; print the axis labels next to the arrows.
+#' @param all_panels Logical; draw the arrows on every split panel instead
+#'   of only on the first one.
+#' @param strip_size Font size of the facet strip titles.
+#' @param x_range,y_range Optional numeric vectors of length 2 overriding the
+#'   x / y range used for the arrow geometry (defaults to the range of the
+#'   plotted data). Both arrow-axis styles pass the padded global range from
+#'   `arrowAxisRange()` (floor/ceil of the full embedding plus 5% of the span
+#'   on each side), computed from all cells so every split panel shares it.
+#' @param title_size Optional font size for a centred bold plot title. When
+#'   NULL the title is left untouched (DimPlot hides it in the arrows style;
+#'   FeaturePlot keeps the gene / split-level titles and passes a size).
+#' @param draw_arrows When FALSE only the theme (and title styling) is applied,
+#'   without the arrow layers (used for the non-first FeaturePlot panels).
+#' @return The `ggplot` object with the arrow-axis theme and layers added.
+#' @import ggplot2
+#' @noRd
+dimPlotArrowAxes <- function(p,
+                             axis_labels,
+                             split_var = NULL,
+                             split_levels = NULL,
+                             arrow_frac = 0.382,
+                             line_width = 0.6,
+                             head_size = 0.3,
+                             text_size = 4,
+                             show_labels = TRUE,
+                             all_panels = FALSE,
+                             strip_size = 14,
+                             x_range = NULL,
+                             y_range = NULL,
+                             title_size = NULL,
+                             draw_arrows = TRUE) {
+  xr <- if (is.null(x_range)) range(p$data[[1]], na.rm = TRUE) else x_range
+  yr <- if (is.null(y_range)) range(p$data[[2]], na.rm = TRUE) else y_range
+  x_len <- diff(xr) * arrow_frac
+  y_len <- diff(yr) * arrow_frac
+
+  th_args <- list(
+    strip.text = ggplot2::element_text(
+      face = "bold", size = strip_size,
+      margin = ggplot2::margin(b = 10)
+    ),
+    panel.spacing = grid::unit(1, "lines"),
+    plot.margin = ggplot2::margin(15, 15, 25, 25)
+  )
+  if (!is.null(title_size)) {
+    th_args$plot.title <- ggplot2::element_text(
+      hjust = 0.5, face = "bold", size = title_size,
+      margin = ggplot2::margin(b = 8)
+    )
+  }
+  p <- p + ggplot2::theme_void() + do.call(ggplot2::theme, th_args)
+
+  if (!isTRUE(draw_arrows)) {
+    return(p)
+  }
+
+  # Degenerate embedding (all cells on one spot): keep the theme, skip arrows.
+  if (!is.finite(x_len) || !is.finite(y_len) || x_len <= 0 || y_len <= 0) {
+    return(p + ggplot2::coord_cartesian(clip = "off"))
+  }
+
+  seg <- data.frame(
+    x = c(xr[1], xr[1]),
+    xend = c(xr[1] + x_len, xr[1]),
+    y = c(yr[1], yr[1]),
+    yend = c(yr[1], yr[1] + y_len)
+  )
+  lab <- data.frame(
+    x = c(xr[1] + x_len / 2, xr[1] - 0.15 * x_len),
+    y = c(yr[1] - 0.15 * y_len, yr[1] + y_len / 2),
+    label = as.character(axis_labels)[1:2],
+    angle = c(0, 90),
+    stringsAsFactors = FALSE
+  )
+
+  if (!is.null(split_var) && length(split_levels) > 0) {
+    panel_levels <- if (isTRUE(all_panels)) split_levels else split_levels[1]
+    seg <- do.call(rbind, lapply(panel_levels, function(lv) {
+      d <- seg
+      d[[split_var]] <- factor(lv, levels = split_levels)
+      d
+    }))
+    lab <- do.call(rbind, lapply(panel_levels, function(lv) {
+      d <- lab
+      d[[split_var]] <- factor(lv, levels = split_levels)
+      d
+    }))
+    rownames(seg) <- NULL
+    rownames(lab) <- NULL
+  }
+
+  p <- p + ggplot2::geom_segment(
+    data = seg,
+    ggplot2::aes(x = .data[["x"]], xend = .data[["xend"]],
+                 y = .data[["y"]], yend = .data[["yend"]]),
+    inherit.aes = FALSE,
+    arrow = grid::arrow(length = grid::unit(head_size, "cm"), type = "closed"),
+    linewidth = line_width
+  )
+  if (isTRUE(show_labels)) {
+    p <- p + ggplot2::geom_text(
+      data = lab,
+      ggplot2::aes(x = .data[["x"]], y = .data[["y"]],
+                   label = .data[["label"]], angle = .data[["angle"]]),
+      inherit.aes = FALSE,
+      size = text_size
+    )
+  }
+  p + ggplot2::coord_cartesian(clip = "off")
+}
+
+
 # create_resizable_plot_ui is a function created by Claude code
 #' Create a collapsible parameter group for Plot Settings
 #'

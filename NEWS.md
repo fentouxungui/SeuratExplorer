@@ -1,5 +1,236 @@
 # SeuratExplorer 0.1.13
 
+## Header GitHub menu restyled
+
+* Header pieces are now exported as shared helpers (`explorer_header_status_item()`,
+  `explorer_header_status_ui()`, `explorer_github_menu_ui()`) so
+  SeuratExplorerServer renders the same header markup and shared CSS classes
+  as SeuratExplorer.
+* The top-right GitHub dropdown is now a custom menu without the
+  “R packages on Github:” header row or the notification-count badge. Its
+  panel is narrower (215 px), light blue with a subtle border/shadow and a
+  small pointer, and each repository link has a hover/focus highlight plus an
+  external-link icon. Links open in a new tab with `noopener noreferrer`.
+
+## Header dataset summary vertically centred
+
+* The current-dataset summary at the top-right of the header is now laid out
+  as a 50px flex row, vertically centred with the GitHub menu icon, with
+  responsive one-line truncation and a full-text hover title.
+
+## Modals no longer add a second scrollbar slot
+
+* Bootstrap Modal's scrollbar compensation is neutralised while a modal is
+  open (`html body.modal-open { padding-right: 0 !important; }` and the same
+  for fixed navbars). Because the app's vertical scrollbar permanently belongs
+  to `html`, opening any `showModal(modalDialog(...))` (including the Demo Data
+  loading modal and progress modals) no longer adds a 15 px body padding that
+  shifted the page and looked like a second scrollbar track.
+
+## Cell Metadata: Download button matches the Copy button
+
+* The **Download** button on the Cell Metadata page is now placed inside the
+  DataTables button bar directly beside the built-in **Copy** button. It drops
+  the Bootstrap/app primary-action styling (and icon) and uses the same compact
+  DataTables button style as Copy, with an 8 px gap between them.
+
+## Search Features table: aligned layout and full-table export
+
+* The Search Features table now uses a single client-side DataTable inside the
+  `.se-dt-wrap` container, with rownames hidden, `scrollX = FALSE` and
+  `autoWidth = FALSE` (matching the DEGs result tables). The header no longer
+  drifts away from the FeatureName cells, and the table spans the card width.
+* CSV / Excel buttons now export the complete feature table across all pages
+  instead of only the 10 rows of the current page.
+
+## Dot Plot, Heatmaps and Ridge Plot: regrouped settings and new controls
+
+* **Dot Plot**: *Cluster Settings* is folded into *Data Selection*; *Filter
+  Cells* stays as its own card. *Plot Options* is split into collapsible
+  **Layout & order**, **Dots & colour**, **Dot size**, **Axes & text** and
+  **Canvas** groups. New controls: **Scale expression** (passes `scale`),
+  **Colour scale minimum / maximum** (`col.min` / `col.max`), **Hide dots
+  below (% cells expressing)** (`dot.min`, converted to a fraction), **Scale
+  dot size by** (`scale.by`: radius / size), **Minimum / Maximum size clamp**
+  (`scale.min` / `scale.max`), **X-axis text angle** (0 / 45 / 90 degrees,
+  replacing the old 45-degree-only rotate checkbox), and a collapsible
+  **Legend** group with **Show legend** and **Legend position** (right / top /
+  bottom). Right stacks the legends vertically; top / bottom place the
+  Percent Expressed size legend (single row) and the horizontal Average
+  Expression colour bar side by side and centered. Split-by and axis-text
+  hints are corrected; when Split by is active the colour pickers are hidden
+  with an explanatory note and only the size legend is shown.
+* **Heatmap (cell level)**: *Cluster Settings* is folded into *Data
+  Selection*; *Plot Options* gains collapsible **Colour scale**, **Group bar &
+  separators**, **Cluster labels** (shown only while the group bar and cluster
+  labels are enabled), **Feature labels**, **Legend** and **Canvas** groups.
+  New controls: **Display minimum / maximum** (`disp.min` / `disp.max`),
+  **Show group bar** (`group.bar`), **Show cluster labels** (`label`), **Draw
+  lines between groups** (`draw.lines`), **Rasterize heatmap** (`raster`) and
+  the **Legend** controls **Show legend** / **Legend position** (right / top /
+  bottom). Top / bottom place the Identity legend (one row) and the horizontal
+  Expression colour bar side by side and centered. The old "Line
+  Width" control is relabelled **Group gap width (cells)** and hidden while
+  group lines are off.
+* **Averaged Heatmap**: *Cluster Settings* is folded into *Data Selection*;
+  *Plot Options* is split into **Ordering**, **Colour scale**, **Labels &
+  border** and **Canvas**. The swapped Cluster clusters / Cluster features
+  hints are fixed and the labels now say *(columns)* / *(rows)*. New controls:
+  **Z-score colour range minimum / maximum** (`htRange`), **Show feature
+  names** (`showRowNames`) and **Draw cell borders** (`border`).
+* **Ridge Plot**: *Cluster Settings* is folded into *Data Selection*; *Plot
+  Options* is split into **Layout**, **Expression axis**, **Axes & text**,
+  **Panels** (multi-gene) and **Canvas**. Number of columns is now shown only
+  for multiple non-stacked genes. New controls: **Cluster order**
+  (`sort`: metadata order / increasing / decreasing), **Log10 expression
+  axis** (`log`), **Expression axis maximum** (`y.max`), **Same expression-axis
+  limits** (`same.y.lims`) and **Panel title size** (`plot.title` and stacked
+  facet strip titles). X/Y axis size hints now describe axis text; stacked
+  plots ignore stale sort / maximum / column values.
+
+## Violin Plot: regrouped Plot Settings and new controls
+
+* The Violin Plot page now follows the DimPlot / FeaturePlot settings layout:
+  **Cluster Settings** is folded into **Data Selection** (genes, assay, slot,
+  grouping, clusters to show, split column), and **Plot Options** is split into
+  collapsible sub-groups: **Layout**, **Violin shape**, **Points**, **Y axis**,
+  **Axes & text**, **Legend**, **Panels** (multi-gene, non-stacked only) and
+  **Canvas**.
+* New controls (all using the existing single violin style):
+  **Cluster order** (metadata order / increasing / decreasing mean expression,
+  hidden while stacked), **Violin bandwidth (adjust)** (0.3-3, default 1),
+  **Same y-axis limits** (multi-gene), **Y-axis maximum** (blank = auto;
+  hidden while stacked or on a log scale), **Log10 expression axis**,
+  **X-axis text angle** (0 / 45 / 90 degrees, default 0), and **Panels per
+  row** for multi-gene non-stacked grids (Auto or 1-6 columns).
+* Label and tooltip fixes: *Split violin* (was *Split Plot*), the **Split by**
+  hint now describes splitting each cluster's violin (not facets), the
+  X/Y axis size controls are labelled as axis text sizes (cluster labels /
+  expression ticks), and **Point opacity** only appears while **Point size**
+  is greater than 0. The **Points** sub-group is hidden while **Stack Plot**
+  is ticked (Seurat stacked violins draw no jittered cells), with a short
+  note in **Layout** explaining how to get the point controls back.
+* Log10 expression axis now works in the stacked + flipped violin layout:
+  Seurat's `MultiExIPlot()` applies `scale_x_log10()` to the identity factor
+  when `flip = TRUE`; the app builds that combination with `log = FALSE`,
+  adds the same `+1` pseudo-count and applies `scale_y_log10()` on the
+  expression axis instead.
+
+## Minimal arrow axes: padded axis range (DimPlot + FeaturePlot)
+
+* The arrow-axis styles of both DimPlot and FeaturePlot now compute their
+  axis range like Seurat's own plots upscaled by a margin: the floor/ceil
+  range of the full embedding (Seurat FeaturePlot's `floor(min)` / `ceil(max)`
+  limits) is padded by 5% of its span on each side (the same 5% that ggplot2's
+  default expansion gives Seurat DimPlot). The arrows therefore start slightly
+  outside the plotted cells instead of touching the outermost points, and
+  split panels / genes still share one global range.
+* DimPlot's arrow style now also sets matching fixed panel limits (room for
+  the axis labels below / left of the arrow origin, plus a 2% top/right
+  margin, expand = 0) so the labels are never clipped once the arrows move
+  outward. The 5% padding is a fixed internal constant (no new UI control);
+  the standard styles are unchanged.
+
+## FeaturePlot: minimal arrow-axis style and regrouped Plot Options
+
+* New **Plot style** selector in the FeaturePlot *Plot Options* card:
+  **Standard axes** (the existing Seurat axes) or **Minimal arrow axes**
+  (theme_void + bottom-left arrow pair and reduction axis names, reusing the
+  DimPlot arrow helper). Gene / split-level titles are kept (centred, bold,
+  sized by **Panel title size**), unlike DimPlot where the automatic title is
+  hidden.
+* Arrow-style controls (collapsible **Arrow axes** sub-group, shown while
+  *Minimal arrow axes* is selected): **Arrow length (% of axis range)**
+  (38.2), **Arrow line width** (0.6), **Arrow head length (cm)** (0.3),
+  **Show axis labels**, **Axis label size** (4, only while *Show axis labels*
+  is ticked) and **Draw arrows on every panel**.
+* Layout in the arrow style: a single gene split by a metadata column is one
+  row of panels; several genes keep Seurat's default 2-4 column grid (2-6
+  genes: 2 columns, 7-9: 3, >9: 4); genes with split keep Seurat's by.col
+  grid (rows = genes, columns = split levels, split-level titles on the first
+  row, gene names on the right edge; with several genes split, the first panel
+  of every gene row carries the arrow axes, not just the very first panel).
+* Split FeaturePlots now show **one merged colorbar per gene** (patchwork
+  `guides = "collect"`) in BOTH styles, replacing Seurat's default hidden
+  legend for split plots. For several genes with split, each gene row is its
+  own nested patchwork with its colorbar collected inside the row, so every
+  gene's colorbar sits beside its own row (vertically centred on it) instead
+  of the collected guides stacking at the vertical centre of the whole grid;
+  split-level titles stay on the top row only.
+* FeaturePlot settings are regrouped like the DimPlot page: *Data Selection*
+  (gene list + hints, followed by the embedding, assay, slot, cluster
+  resolution and **Split by**, moved out of Display Options) and a merged
+  *Plot Options* card with collapsible **Arrow axes** (arrows style only),
+  **Points & labels** (point size, point opacity, show cluster label and -
+  only while ticked - label size), **Expression** (lowest / highest color and
+  min / max expression cutoff), **Panels** (panel title size, applies to both
+  styles) and **Canvas** (auto sizing). All input ids are unchanged.
+
+## Single scrollbar on every page
+
+* `html` is now the only vertical scroll container: `body` and `.wrapper` are
+  set to `overflow-x: clip; overflow-y: visible`. AdminLTE leaves both with
+  `overflow-y: auto`, and on pages whose content is shorter than the minimum
+  height (the content-wrapper min-height is `max(window - header, sidebar
+  height)`), the absolutely positioned `.main-sidebar` overhangs `.wrapper`
+  by ~10 px. `.wrapper` then showed a second scrollbar with an almost
+  full-height thumb right next to the document scrollbar (seen on Upload
+  Data, Feature Summary, AddModuleScore, Combination Based Cluster,
+  Feature Summary table, Cell Metadata, Object Structure, About and the
+  DEGs page when its results are empty). The page now always has exactly
+  one scrollbar, and wide content is still clipped horizontally by `clip`.
+
+## Stable plot layout while re-rendering
+
+* Plot outputs wrapped in `withSpinner()` now pass `hide.ui = FALSE`: while
+  a plot is recalculating, the previous plot stays in place and the spinner
+  is drawn on top of it, instead of hiding the output (out of document flow)
+  and replacing it with a 400 px placeholder. That placeholder collapsed the
+  plot card and the page by several hundred pixels on every parameter change,
+  which made a second scrollbar flash at the right edge of the window and
+  shifted the content by 15 px for the duration of the recalculation (all
+  eight plot tabs). The page no longer jumps while parameters change.
+
+## Dimensional Reduction Plot: minimal arrow-axis style
+
+* New **Plot style** selector in *Plot Options*: **Standard axes** (the
+  existing Seurat axes) or **Minimal arrow axes**. The arrow style replaces
+  the axes with a `theme_void()` panel: two arrow segments with the reduction
+  axis names (e.g. `UMAP 1` / `UMAP 2`, derived from the embedding column
+  names) are drawn in the bottom-left corner in data coordinates, the
+  automatic group title is hidden, and split panels are placed in a single
+  row (`ncol` = number of split levels). The arrows are only drawn on the
+  first panel unless **Draw arrows on every panel** is ticked.
+* The arrow-style controls live in a collapsible **Arrow axes** sub-group
+  right below **Plot style** (shown while *Minimal arrow axes* is selected):
+  **Arrow length (% of axis range)** (default 38.2), **Arrow line width**
+  (0.6), **Arrow head length (cm)** (0.3), **Show axis labels** and
+  **Axis label size** (4, only while *Show axis labels* is ticked), plus
+  **Draw arrows on every panel** while the plot is split.
+* **Panel title size** has its own **Panels** sub-group (shown while the plot
+  is split) and sets the facet strip titles in both styles (default 14 pt;
+  the standard style strip titles now follow it too, replacing the previous
+  ~12 pt cowplot size).
+* New controls for both styles: **Point opacity** (`alpha`), **Boxed labels**
+  (`label.box`), **Repel labels** (`repel`) and **Legend position**
+  (right / top / bottom, shown while *Show legend* is ticked).
+
+## Dimensional Reduction Plot: Plot Options regrouped
+
+* **Data Selection** now also holds **Split by** (moved out of *Advanced
+  Options*), matching the *Facet by* placement of the Cell Percentage Plot.
+* **Display Options**, **Size Settings** and **Advanced Options** are merged
+  into one **Plot Options** card, grouped under collapsible sub-headings that
+  follow the figure: **Points & labels**, **Highlight**, **Legend** and
+  **Canvas** (all expanded by default). **Label size** is only shown while
+  **Show cluster label** is ticked. Input ids are unchanged.
+* The DimPlot render now has an explicit `width` function: in *Automatically
+  adjust plotting area* mode it renders at the ResizeObserver-measured
+  container width (>= 30 px hysteresis, same as the Cell Percentage Plot)
+  instead of the clientData width, so collapsing the settings groups or a
+  scrollbar appearing can no longer trigger the endless plot re-render loop.
+  A transient NULL / zero width falls back to the clientData width, then 800.
+
 ## Cell Percentage Plot: grouped-bar style
 
 * **Plot style** selector in *Plot Options*: keep the existing stacked bars

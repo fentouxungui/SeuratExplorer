@@ -2,9 +2,12 @@
 
 export(cellRatioPlot)
 export(explorer_body_ui)
+export(explorer_github_menu_ui)
 export(explorer_global_css)
 export(explorer_global_head)
 export(explorer_global_scripts)
+export(explorer_header_status_item)
+export(explorer_header_status_ui)
 export(explorer_server)
 export(explorer_sidebar_ui)
 export(getColors)
