@@ -1,5 +1,19 @@
 # SeuratExplorer 0.1.13
 
+## Gene Based Cluster: editable output column name and replace option
+
+* The output column name is now editable in the Actions card (default
+  `<gene>_cluster`, letters/numbers/underscore only), so several
+  classifications of the same gene can be kept under different names.
+* A **Replace existing column if the name is already in use** checkbox allows
+  the same gene to be processed again: Check reports that the column will be
+  replaced, and Submit overwrites it instead of failing with "Column in use".
+  Existing custom cluster colours stay attached to matching group names and
+  are filled with defaults for new groups.
+* Changing the gene, cutoffs or table names clears the previous Check result,
+  so Submit always reflects the current preview. Download Mapping is still
+  available after Submit and its file name includes the column name.
+
 ## Header GitHub menu restyled
 
 * Header pieces are now exported as shared helpers (`explorer_header_status_item()`,

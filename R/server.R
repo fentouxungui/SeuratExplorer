@@ -6177,6 +6177,12 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
   # holds the table is visible again; see the note in the Apply Cutoffs
   # observer.
   geneclusters_table_render <- reactiveVal(0)
+  geneclusters_check_ok <- reactiveVal(FALSE)
+  geneclusters_new_anno <- reactiveVal(NULL)
+  # TRUE once the current preview has been written; kept so the Download button
+  # can still export the mapping after Submit, while a second Submit is refused
+  # until Check is run again.
+  geneclusters_submitted <- reactiveVal(FALSE)
 
   output$geneclusters_histogram_ready <- reactive({ geneclusters_histogram_ready() })
   output$geneclusters_table_ready <- reactive({ geneclusters_table_ready() })
@@ -6195,6 +6201,38 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
              "next row. Allowed: letters, numbers, spaces, -, + and _."),
       widths = c("56%", "44%"))
   }, server = FALSE)
+
+  # Output column name and overwrite option. Rendered in the Actions card once
+  # the classification table exists; the default follows the current gene and
+  # the user can keep several classifications of the same gene under their own
+  # names.
+  output$geneclustersColumnName.UI <- renderUI({
+    gene <- geneclusters_expr_gene()
+    if (is.null(gene) || !nzchar(gene)) return(NULL)
+    default_name <- paste0(gsub("[^A-Za-z0-9_]", "_", gene), "_cluster")
+    div(
+      textInput("geneclustersColumnName", "Output column name:",
+                value = default_name, width = "100%"),
+      checkboxInput("geneclustersOverwrite",
+                    "Replace existing column if the name is already in use",
+                    value = FALSE),
+      p(paste0("Only letters, numbers, and underscore allowed. Tick the box to ",
+               "overwrite an existing column with the same name."),
+        style = "font-size: 11px; color: #5C636A; margin-top: -8px; margin-bottom: 12px;")
+    )
+  })
+
+  # Resolve the column name for Check/Submit: the input value when set, else the
+  # gene-based default used before the name could be edited.
+  geneclusters_column_name <- function(gene) {
+    nm <- input$geneclustersColumnName
+    if (is.null(nm) || length(nm) != 1L || is.na(nm)) nm <- ""
+    nm <- trimws(as.character(nm))
+    if (!nzchar(nm)) {
+      nm <- paste0(gsub("[^A-Za-z0-9_]", "_", gene), "_cluster")
+    }
+    nm
+  }
 
   # Gene expression histogram: one definition for every state (the placeholder
   # before a gene has been read, the plot afterwards). It used to be
@@ -6295,6 +6333,10 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
     geneclusters_expr(vals)
     geneclusters_cutoffs(NULL)
     geneclusters_table_ready(FALSE)
+    # A new gene invalidates any earlier Check result.
+    geneclusters_new_anno(NULL)
+    geneclusters_check_ok(FALSE)
+    geneclusters_submitted(FALSE)
 
     geneclusters_histogram_ready(TRUE)
   })
@@ -6353,6 +6395,10 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
     geneclusters_table_df(df)
     geneclusters_table_seed(df)
     geneclusters_table_ready(TRUE)
+    # New cutoffs mean the classification changed; require Check again.
+    geneclusters_new_anno(NULL)
+    geneclusters_check_ok(FALSE)
+    geneclusters_submitted(FALSE)
 
     # Shiny applies output values before it re-evaluates conditionalPanels in
     # the same flush, and a widget inside a hidden panel has no size, so
@@ -6377,30 +6423,43 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
     new_df <- geneclusters_table_df()
     new_df[info$row, info$col + 1] <- trimws(info$value)
     geneclusters_table_df(new_df)
+    # Edited names no longer match the last Check result.
+    geneclusters_new_anno(NULL)
+    geneclusters_check_ok(FALSE)
+    geneclusters_submitted(FALSE)
   })
 
   # Check / Validate
-  geneclusters_check_ok <- reactiveVal(FALSE)
-  geneclusters_new_anno <- reactiveVal(NULL)
-
   observeEvent(input$geneclustersCheck, {
     req(geneclusters_expr(), geneclusters_cutoffs(), geneclusters_expr_gene())
+    # Every Check starts from a clean slate: a failed re-check must not leave an
+    # older preview around for Submit to pick up.
+    geneclusters_new_anno(NULL)
+    geneclusters_check_ok(FALSE)
+    geneclusters_submitted(FALSE)
+
     df <- geneclusters_table_df()
     gene <- geneclusters_expr_gene()
-    new_col_name <- paste0(gene, "_cluster")
+    new_col_name <- geneclusters_column_name(gene)
+    overwrite <- isTRUE(input$geneclustersOverwrite)
+    col_exists <- new_col_name %in% colnames(data$obj@meta.data)
 
+    if (!check_allowed_chars(new_col_name, allowed_characters = "[^A-Za-z0-9_]")) {
+      showModal(modalDialog(title = "Invalid column name",
+                            "The output column name contains characters that are not allowed. Only letters, numbers, and underscore are allowed.",
+                            easyClose = TRUE, footer = modalButton("OK")))
+      return()
+    }
     if ('-' %in% df$name) {
       showModal(modalDialog(title = "Names not set",
                             "'-' marks a group whose name was not edited. Give every group a name.",
                             easyClose = TRUE, footer = modalButton("OK")))
-      geneclusters_check_ok(FALSE)
       return()
     }
     if ('' %in% trimws(df$name)) {
       showModal(modalDialog(title = "Empty name",
                             "A group name cannot be empty.",
                             easyClose = TRUE, footer = modalButton("OK")))
-      geneclusters_check_ok(FALSE)
       return()
     }
     if (!all(sapply(df$name, check_allowed_chars))) {
@@ -6408,14 +6467,15 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
       showModal(modalDialog(title = "Unsupported characters",
         HTML(paste(c("These names contain characters that are not allowed:", err_names), collapse = '<br>')),
         easyClose = TRUE, footer = modalButton("OK"), size = "l"))
-      geneclusters_check_ok(FALSE)
       return()
     }
-    if (new_col_name %in% colnames(data$obj@meta.data)) {
+    if (col_exists && !overwrite) {
       showModal(modalDialog(title = "Column in use",
-        paste0("Column '", new_col_name, "' already exists in the metadata. Use a different gene, or rename the existing column first."),
+        tagList(
+          p(paste0("Column '", new_col_name, "' already exists in the metadata.")),
+          p("Tick 'Replace existing column if the name is already in use' to overwrite it, or enter a different column name.")
+        ),
         easyClose = TRUE, footer = modalButton("OK")))
-      geneclusters_check_ok(FALSE)
       return()
     }
 
@@ -6448,11 +6508,16 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
       col_name = new_col_name,
       cells = expr_cells,
       groups = groups,
-      mapping_df = df
+      mapping_df = df,
+      overwrite = overwrite
     ))
     geneclusters_check_ok(TRUE)
     showModal(modalDialog(title = "Check Passed",
-      paste0("Column '", new_col_name, "' will be added with ", n+1, " groups."),
+      if (col_exists && overwrite) {
+        paste0("Column '", new_col_name, "' already exists and will be replaced with ", n + 1, " groups.")
+      } else {
+        paste0("Column '", new_col_name, "' will be added with ", n + 1, " groups.")
+      },
       easyClose = TRUE, footer = modalButton("OK")))
   })
 
@@ -6465,12 +6530,21 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
                             easyClose = TRUE, footer = modalButton("OK")))
       return()
     }
-    if (anno$col_name %in% colnames(data$obj@meta.data)) {
+    if (isTRUE(geneclusters_submitted())) {
       showModal(modalDialog(title = "Already submitted",
-                            "This annotation was added to the metadata already.",
+                            "This annotation was added to the metadata already. Click Check again to preview another update.",
                             easyClose = TRUE, footer = modalButton("OK")))
       return()
     }
+    col_exists <- anno$col_name %in% colnames(data$obj@meta.data)
+    if (col_exists && !isTRUE(anno$overwrite)) {
+      showModal(modalDialog(title = "Already submitted",
+        paste0("Column '", anno$col_name, "' already exists in the metadata. ",
+               "Tick 'Replace existing column if the name is already in use' and click Check again to overwrite it."),
+        easyClose = TRUE, footer = modalButton("OK")))
+      return()
+    }
+    replaced <- col_exists
 
     cds <- data$obj
     new_col <- rep(NA_character_, ncol(cds))
@@ -6488,16 +6562,29 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
                                                 verbose = getOption('SeuratExplorerVerbose'))
     data$version <- data$version + 1
 
-    showModal(modalDialog(title = "Added",
-      paste0("Annotation '", anno$col_name, "' was added to the metadata."),
+    # The checked preview has been written. Keep it for Download Mapping, but
+    # refuse a second Submit until Check is run again.
+    geneclusters_submitted(TRUE)
+    geneclusters_check_ok(FALSE)
+
+    showModal(modalDialog(
+      title = if (replaced) "Replaced" else "Added",
+      paste0("Annotation '", anno$col_name, "' was ",
+             if (replaced) "replaced in" else "added to", " the metadata."),
       easyClose = TRUE, footer = modalButton("OK")))
-    showNotification(ui = tagList(icon("check-circle"), "Gene-based clusters added."),
+    showNotification(
+      ui = tagList(icon("check-circle"),
+                   if (replaced) "Gene-based clusters updated." else "Gene-based clusters added."),
       type = "message", duration = 5)
   })
 
   # Download
   output$geneclustersDownload <- downloadHandler(
-    filename = function() { "gene_cluster_mapping.csv" },
+    filename = function() {
+      anno <- geneclusters_new_anno()
+      if (is.null(anno) || !nzchar(anno$col_name)) return("gene_cluster_mapping.csv")
+      paste0(gsub("[^A-Za-z0-9._-]", "_", anno$col_name), "_mapping.csv")
+    },
     content = function(file) {
       anno <- geneclusters_new_anno()
       if (is.null(anno)) {
