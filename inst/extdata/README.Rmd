@@ -750,7 +750,9 @@ Group cells into new clusters based on a single gene's expression level, or on a
 1. Enter a gene symbol (or a numeric metadata column), select the assay/slot, and click **Generate Histogram** to plot the value distribution.
 2. Enter comma-separated cutoff values and click **Apply Cutoffs** to define expression intervals.
 3. Edit the group names in the classification table, then click **Check** to validate names.
-4. Click **Submit** to add a new factor column (named ``<gene>_cluster``) to the cell metadata.
+4. Set the **Output column name** (defaults to ``<gene>_cluster``; letters, numbers and underscore only), then click **Submit** to add a new factor column to the cell metadata.
+
+Re-running the same gene is supported: to update an annotation that already exists, tick **Replace existing column if the name is already in use** before **Check**; a different output column name can also be used to keep several classifications of the same gene. Changing the gene, cutoffs or table names clears the previous Check result, so **Check** must be run again before **Submit**.
 
 - Supports switching between assays containing the `counts` or `data` slots
 

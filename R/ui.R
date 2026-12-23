@@ -2268,13 +2268,13 @@ explorer_body_ui <- function(tab_list){
         div(style = "display:inline-block; float:right",
             downloadButton("geneclustersHistogramDownload", label = "Download PDF",
                            class = "btn-default btn-action")),
-        width = 9, status = "primary", collapsible = TRUE, solidHeader = TRUE),
+        width = 9, height = 560, status = "primary", collapsible = TRUE, solidHeader = TRUE),
       box(title = div(
             icon("sliders-h"),
             strong(" Plot Settings"),
             style = "display: flex; align-items: center; gap: 8px; color: white;"
           ),
-          solidHeader = TRUE, status = "primary", width = 3,
+          solidHeader = TRUE, status = "primary", width = 3, height = 560,
         textInput("geneclustersGeneSymbol", "Gene Symbol or Metadata Column:", value = "", width = '100%'),
         div(
           style = "background-color: #e9ecef; border: 1px solid #3b82f6; padding: 5px; border-radius: 4px; margin-top: 5px; margin-bottom: 10px;",
@@ -2342,6 +2342,7 @@ explorer_body_ui <- function(tab_list){
         div(class = "col-md-3",
           div(style = "background: #EAF5EE; border: 1px solid #CFE6D6; padding: 14px 20px 20px; border-radius: 8px;",
             h4(icon("check"), "Actions", style = "color: #047857; margin-top: 0; margin-bottom: 15px; font-weight: 600;"),
+            uiOutput("geneclustersColumnName.UI"),
             div(style = "margin-bottom: 15px;",
               actionButton("geneclustersCheck", label = "Check", icon = icon("check"),
                 class = "btn-primary btn-action", style = "width: 100%; padding: 10px; border-radius: 6px; font-weight: 600;")
@@ -2353,7 +2354,7 @@ explorer_body_ui <- function(tab_list){
                 class = "btn-default btn-action", style = "width: 100%; padding: 10px; border-radius: 6px; font-weight: 600;")
             ),
             div(style = "background: #fef3c7; border: 1px solid #f59e0b; padding: 10px; border-radius: 4px; margin-top: 15px;",
-              p("Tips: Click 'Check' to preview, then 'Submit' to add annotation.", style = "font-size: 12px; margin: 0; color: #92400e;")
+              p("Tips: Click 'Check' to preview, then 'Submit' to add or replace the annotation.", style = "font-size: 12px; margin: 0; color: #92400e;")
             )
           )
         )
