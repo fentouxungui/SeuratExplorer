@@ -1,4 +1,78 @@
-# SeuratExplorer 0.1.13
+# SeuratExplorer 0.1.14
+
+## Spatial Plot (BETA)
+
+* The spatial views live in two adjacent BETA pages, **Spatial Cluster Plot**
+  and **Spatial Feature Plot**, that draw spatial transcriptomics objects on
+  their tissue image. Visium (V1/V2), Visium HD, Slide-seq and STARmap images
+  use `SpatialDimPlot()` / `SpatialFeaturePlot()`; FOV-based imaging objects
+  (Xenium, MERSCOPE, CosMx, CODEX, Atera) use `ImageDimPlot()` /
+  `ImageFeaturePlot()`. Nothing is written to the object and no new dependency
+  is added.
+* New **Linked Spatial Plot** page (BETA): a native linked view of a
+  dimensionality reduction (UMAP / t-SNE / PCA) and the tissue image. Brush a
+  region in either panel or click a point to highlight the matching cells in
+  both panels; hover shows the cell id and group; Reset clears the selection.
+  Unselected points can be faded or drawn in grey, and the selected cells can be
+  downloaded as CSV (current view as PDF). Works with Visium images (tissue
+  background) and FOV images (cell centroids) without `miniUI` / `runGadget` or
+  Seurat internal plotting functions.
+* Shared settings (Image / FOV, FOV cell filter, boundaries / overlap, point
+  style, FOV appearance, legend, canvas) are kept in a shared state and synced
+  between both pages with page-prefixed input IDs (`SpatialCluster*` /
+  `SpatialFeature*`), so switching pages keeps the current image and plot
+  settings. Each page has its own plot output, cache key and PDF file
+  (`spatialclusterplot.pdf` / `spatialfeatureplot.pdf`).
+* An **Image / FOV** selector lists every image in the object with its class
+  and coordinate count (e.g. `slice1.008um` vs `slice1.polygons` of a Visium HD
+  object, or `fov` vs `zoom` FOVs). The image's own assay is paired
+  automatically for feature plots, because `SpatialFeaturePlot()` reads
+  `DefaultAssay()`.
+* **Clusters** and **Feature** modes: cluster colours reuse the custom palette
+  set in Cluster Colors; genes are checked against the selected assay; only
+  layers that exist in that assay are offered (a counts-only object defaults
+  to `counts`); expression cutoffs are percentiles (`q` cutoffs).
+* Spatial-image controls: spot size, border width, opacity, crop, tissue
+  image opacity, image scale (`lowres` / `hires`; the default is matched to
+  the tissue image stored in the object), and **Draw cell segmentations** for
+  Visium HD polygon images. FOV controls: centroid size, dark background,
+  axes, fixed aspect ratio, `flip_xy`, boundary layer(s) (centroids and/or
+  segmentations, with an **Overlay multiple boundaries** option), border
+  colour / width, and colours for FOV feature plots. Legend toggle, automatic
+  or fixed plot size, and PDF download are included.
+* **Blend** (FOV Feature mode): co-expression of exactly two genes with
+  `blend.threshold` and three colours (double negative, feature 1, feature 2).
+  Seurat draws the two features, their blend and a colour key panel.
+  Entering anything other than two genes shows a readable message instead of
+  calling Seurat.
+* **Cells shown (FOV only)**: restrict the drawing to cells from selected
+  groups of a metadata column; an empty selection draws all cells. Custom
+  cluster colours follow the surviving levels, and Feature mode notes that
+  the colour scale is recomputed on the kept cells.
+* **Molecules (FOV, Spatial Cluster Plot)**: overlay molecule positions from the FOV
+  molecules layer. Choose genes (matched against the image's molecule layer,
+  missing names are reported), max molecules per gene, molecule size and
+  opacity, optional per-gene colours, and "Hide cell colours" (`group.by = NA`).
+  Note says that Seurat randomly subsamples molecules per render and that the
+  overlay is not restricted by the cell filter.
+* The Spatial Cluster Plot page has a **Highlight clusters** picker: selected
+  groups keep their cluster colours while all other spots / cells are drawn in
+  light grey. It works for Visium and FOV images and combines with the FOV cell
+  filter.
+* VisiumV1/V2 objects whose `scale.factors$spot` is invalid (for example it
+  equals the `hires` / `lowres` scale factor, which makes Seurat's spot radius
+  ~600x too small) are detected. The page shows a notice and applies a
+  display-only spot size correction derived from the spot spacing; the object
+  itself is never modified. Image scale guessing also understands the
+  `imagecol` / `imagerow` coordinates returned by VisiumV1 images.
+* Objects that store a high-resolution tissue image (e.g. 6000 x 4456 px of a
+  Visium HD object) get a note that a render can take 10-35 s and that setting
+  Tissue image opacity to 0 gives a fast preview; large cell-segmentation
+  images get a similar note.
+* Seurat errors are shown inside the plot area with the fix (for example a
+  mismatched assay and image, a missing `data` layer, or an old VisiumV2
+  coordinate orientation). Objects without an `images` slot show an empty
+  state card instead of failing.
 
 ## Gene Based Cluster: editable output column name and replace option
 
@@ -357,6 +431,62 @@ place and are used by every tab.
   enter two features) to plot them against each other, coloured by a
   metadata column, with adjustable point size and optional loess
   smoothing. Either axis can also be a numeric metadata column.
+
+## Spatially Variable Features (DEGs Analysis)
+
+* New **Spatially Variable Features** analysis tab and matching result tab on
+  the DEGs Analysis page: ranks features by spatial patterning on the tissue
+  image with Seurat `FindSpatiallyVariableFeatures()` (`moransi` or
+  `markvariogram`). The analysis uses the image's cell coordinates (FOV images
+  always use the centroids boundary) and can use an assay that is not the one
+  Seurat pairs with the image internally (for example `SCT` on a Visium
+  object).
+* Features can come from the assay's `VariableFeatures` (top N), a custom
+  feature list, or all features of the layer (capped at 2,000). Layers are
+  taken from the assay's real non-empty layers (`scale.data` preferred, then
+  `data`, then `counts`) with a note when `counts` is used.
+* Optional-package checks: `moransi` requires `Rfast2` or `ape`;
+  `markvariogram` requires `spatstat.explore` and `spatstat.geom` (all added to
+  `Suggests`). A method whose packages are missing is not offered and is
+  explained in the UI.
+* Scale safeguards: an estimated distance-matrix / dense-expression-matrix
+  size, a mark-variogram runtime estimate, grid binning (`x.cuts` / `y.cuts`,
+  default 50 x 50, at most 10,000 bins), an un-binned limit of 12,000 cells,
+  and a 2 GB dense-matrix limit. Large images (Visium HD, full Xenium) must be
+  binned or use a zoom/smaller image.
+* The computation runs on a local copy of the assay: cached
+  `Misc(assay)$markvariogram` results and old result columns are cleared first,
+  so repeating a run on already-cached features no longer fails with
+  "features are not found" and results only contain the requested features.
+  The loaded object is not modified.
+* The result table lists feature, rank, spatially-variable flag and the
+  method columns (`r.metric` or `MoransI_observed` / `MoransI_p_value`), with
+  column guide, provenance line, CSV/Excel export, external gene links and
+  per-run notes (requested/computed/dropped features, grid binning, warnings).
+* The DEGs page title and tooltip now mention spatial features, and the
+  analysis/result tabs have hover hints.
+* Spatial pages (Spatial Cluster Plot, Spatial Feature Plot, Linked Spatial
+  Plot) and the Spatially Variable Features analysis/result tabs are now shown
+  only when the loaded object has a supported spatial image (Visium, Visium HD,
+  Slide-seq, STARmap or FOV). Pure scRNA-seq objects hide them; switching to
+  such an object clears stale SVF results and moves off hidden tabs. Shared
+  CSS/JS lives in `explorer_global_css()` / `explorer_global_scripts()` so
+  SeuratExplorerServer receives the same behaviour.
+
+## Bug fixes
+
+* The Linked Spatial Plot no longer errors during startup when
+  `SpatialLinkedDim1/2` have not been rendered yet (the dimension inputs are
+  now validated by length before `is.na()`).
+* Slot selectors (`Feature`, `Vln`, `Heatmap`, `Ridgeplot`, `Geneclusters`,
+  spatial feature) no longer fail with "replacement has length zero" when the
+  assay input briefly holds an assay name from a previously loaded object;
+  `filter_slot()` now returns `character(0)` and the selectors skip rendering
+  until the assay list catches up.
+* Loading a FOV object whose default assay has no FOV (e.g. a Xenium object
+  whose default assay became `SCT`) no longer prints
+  "No FOV associated with assay 'SCT'"; the default FOV is now looked up
+  through the assay that owns it.
 
 ## Internal
 

@@ -33,13 +33,16 @@ explorer_sidebar_ui <- function(){
   tooltips <- c(
     dimplot = "Visualize cells in reduced dimensions (UMAP / t-SNE / PCA), colored by cluster or split by metadata.",
     featureplot = "Overlay gene expression values on a dimensionality reduction plot.",
+    spatial_cluster = "Visualize spatial transcriptomics spots or cells coloured by cluster / metadata groups (Visium, Visium HD, Slide-seq and FOV-based imaging data such as Xenium).",
+    spatial_feature = "Visualize gene expression on spatial transcriptomics spots or cells (Visium, Visium HD, Slide-seq and FOV-based imaging data such as Xenium).",
+    spatial_linked = "Link a dimensionality reduction (UMAP / t-SNE / PCA) with the tissue image: brush a region, click a point or hover to highlight the matching cells in both panels.",
     vlnplot = "Compare gene expression distributions across clusters.",
     dotplot = "Show expression percentage and average level across clusters in a dot matrix.",
     heatmap = "Gene expression heatmap at single-cell level.",
     averagedheatmap = "Gene expression heatmap averaged per cluster.",
     ridgeplot = "Gene expression density ridges across clusters.",
     cellratioplot = "Cell-type proportion across samples or groups.",
-    degs = "Find marker genes per cluster or differential genes between two groups.",
+    degs = "Find marker genes per cluster, differential genes between two groups, or spatially variable features on a tissue image.",
     topgenes = "Find highly expressed genes per cluster.",
     featuresummary = "Summarize gene expression (mean / median / percentage) per cluster.",
     featurecorrelation = "Calculate gene-gene expression correlations.",
@@ -61,6 +64,9 @@ explorer_sidebar_ui <- function(){
     sidebarMenu(menuItem(text = "Explorer", tabName = "explorer", icon = shiny::icon("dashboard"), startExpanded = TRUE,
                          menuSubItem(text = span(title = tooltips[["dimplot"]], "Dim Reduction Plot"), tabName = "dimplot", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["featureplot"]], "Feature Plot"), tabName = "featureplot", icon = shiny::icon("angle-right")),
+                         menuSubItem(text = span(title = tooltips[["spatial_cluster"]], "Spatial Cluster Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_cluster", icon = shiny::icon("angle-right")),
+                         menuSubItem(text = span(title = tooltips[["spatial_feature"]], "Spatial Feature Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_feature", icon = shiny::icon("angle-right")),
+                         menuSubItem(text = span(title = tooltips[["spatial_linked"]], "Linked Spatial Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_linked", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["vlnplot"]], "Violin Plot"), tabName = "vlnplot", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["dotplot"]], "Dot Plot"), tabName = "dotplot", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["heatmap"]], "Heatmap Cell Level"), tabName = "heatmap", icon = shiny::icon("angle-right")),
@@ -97,7 +103,7 @@ explorer_sidebar_ui <- function(){
 # input id. Only ids present on the rendered page get a tooltip, so entries can
 # be added page by page without touching the controls themselves.
 param_hints <- function() {
-  c(
+  hints <- c(
     DimDimensionReduction = "Embedding used to lay out the cells (UMAP, t-SNE or PCA).",
     DimClusterResolution = "Metadata column that defines the groups used to color and label the cells.",
     DimShowLabel = "Print each group name at the center of its cells.",
@@ -379,8 +385,117 @@ param_hints <- function() {
     ClusterCellsSeed = "Random seed, so the same settings give the same clusters.",
     ClusterCellsShowLabel = "Print cluster names on the preview plot.",
     ClusterCellsName = "Metadata column that will store the new clusters; saved only on Save.",
-    ClusterCellsPreviewReduction = "Embedding used only for the preview plot; the clustering itself is unchanged."
+    ClusterCellsPreviewReduction = "Embedding used only for the preview plot; the clustering itself is unchanged.",
+    SpatialImage = "Tissue image or field of view (FOV) to draw. Objects can hold several images (e.g. full section vs zoomed crops, or 8 um bins vs cell polygons).",
+    SpatialClusterResolution = "Metadata column that defines the groups used to colour the image.",
+    SpatialFeatureGeneSymbol = "One gene per line (or comma-separated); each gene is drawn on the tissue image.",
+    SpatialFeatureAssay = "Assay that supplies the expression values. It defaults to the assay the selected image belongs to; SpatialFeaturePlot and ImageFeaturePlot read the default assay, so the two are paired automatically.",
+    SpatialFeatureSlot = "Layer read from the assay. Only layers that exist in the selected assay are listed (counts when the object has not been normalized yet).",
+    SpatialPointSize = "Spot size multiplier (Seurat pt.size.factor): larger values draw bigger spots or bins.",
+    SpatialCellSize = "Size of each cell centroid dot (Seurat size). Only used when centroids are drawn.",
+    SpatialStroke = "Width of the spot border (Seurat stroke). 0 removes the border, which is the usual choice for Slide-seq beads and dense Visium HD bins.",
+    SpatialPointOpacity = "Opacity of the spots or cells. For Visium-style feature plots the low-expression spots are drawn at this opacity while the highest-expression spots stay opaque.",
+    SpatialCrop = "Restrict the plot to the region that contains spots or cells instead of showing the whole image.",
+    SpatialShowLabel = "Print each group name at the median position of its spots or cells (SpatialDimPlot only).",
+    SpatialLabelSize = "Font size of the group labels.",
+    SpatialLabelRepel = "Push overlapping group labels apart with ggrepel.",
+    SpatialImageOpacity = "Opacity of the underlying tissue image (Seurat image.alpha). 0 hides the image and makes rendering much faster.",
+    SpatialImageScale = "Scale factor used to align coordinates with the stored tissue image. The default is picked to match the image stored in the object; a mismatch (e.g. lowres on a hires-loaded Visium HD object) shrinks the spots into a corner.",
+    SpatialSegmentations = "Draw cell segmentation polygons instead of centroids (Visium HD cell-segmentation images only). Full-tissue segmentation plots can take ~30 s or more.",
+    SpatialDarkBackground = "Draw a black plot background (Seurat default for ImageDimPlot).",
+    SpatialAxes = "Keep the axes and the panel background on FOV plots.",
+    SpatialCoordFixed = "Keep a fixed aspect ratio for FOV plots. Turn off for zoomed or cropped views if the panel looks squeezed.",
+    SpatialFlipXY = "Seurat v6 flip_xy: Default keeps x horizontal and y increasing downward; TRUE swaps the axes (restores the pre-v6 layout).",
+    SpatialBoundary = "Boundary layer(s) to draw for this FOV (centroids and/or segmentation boundaries). Default uses the image's DefaultBoundary; pick several to compare or overlay them.",
+    SpatialOverlap = "When several boundary layers are selected: ticked draws them stacked in one plot (first layer lowest), unticked draws one panel per boundary. Blend feature plots always overlap.",
+    SpatialBlend = "Blend two features into a co-expression plot. Requires exactly two genes and is only available for FOV images in Feature mode. Seurat draws Feature 1, Feature 2 and their blend plus a colour key.",
+    SpatialBlendThreshold = "Colour cutoff from weak signal to strong signal (0-1) for the blended features.",
+    SpatialBlendNegativeColor = "Colour of cells negative for both blended features.",
+    SpatialBlendFeature1Color = "Colour of cells expressing the first blended feature.",
+    SpatialBlendFeature2Color = "Colour of cells expressing the second blended feature.",
+    SpatialMolecules = "Molecule genes to overlay on the FOV image (one per line or comma-separated). Only genes present in the image's molecule layer are used; names are matched case-insensitively.",
+    SpatialNmol = "Maximum number of molecules drawn per gene. When a gene has more molecules, Seurat randomly subsamples them on every render (no fixed seed).",
+    SpatialMolsSize = "Point size of the molecule overlay.",
+    SpatialMolsAlpha = "Opacity of the molecule overlay.",
+    SpatialHideCellColors = "Do not colour cells by group (group.by = NA); useful to show molecules alone. The cell outlines/points stay as a light background.",
+    SpatialCustomMolsCols = "Pick one colour per molecule gene instead of the automatic Set1 palette (up to 8 genes).",
+    SpatialCellFilterColumn = "Show only cells whose value in this metadata column is in the selected groups. Choose All cells to draw the full image.",
+    SpatialHighlightedClusters = "Clusters to highlight in Cluster mode. Selected groups keep their cluster colours and all other cells / spots are drawn in light grey; leave empty to colour every cluster normally.",
+    SpatialCellFilterGroups = "Groups of that column to keep. Leave empty to show all cells. Expression colour scales in Feature mode are recalculated on the kept cells; molecule overlays ignore this filter.",
+    SpatialBorderColor = "Color of the segmentation outlines (used when a polygon boundary is drawn).",
+    SpatialBorderWidth = "Width of the segmentation outlines in mm (Seurat border.size).",
+    SpatialMinCutoff = "Hide spots below this expression percentile.",
+    SpatialMaxCutoff = "Hide spots above this expression percentile.",
+    SpatialFeatureLowColor = "Color for cells with the lowest expression (FOV feature plots).",
+    SpatialFeatureHighColor = "Color for cells with the highest expression (FOV feature plots).",
+    SpatialShowLegend = "Show the color legend next to the plot (blend mode always draws its colour key).",
+    SpatialPlotMode = "Let SeuratExplorer size the plotting area to the window. Turn off to set the width and height yourself.",
+    SpatialPlotHWRatio = "Height of the plot relative to its width when the plotting area is sized automatically."
   )
+  # The Spatial page is split into Cluster and Feature pages: duplicate the
+  # shared Spatial hints under both page prefixes and rename the page-specific
+  # ones (SpatialCluster* / SpatialFeature*).
+  page_specific_old <- c(
+    "SpatialClusterResolution",
+    "SpatialShowLabel", "SpatialLabelSize", "SpatialLabelRepel",
+    "SpatialHighlightedClusters",
+    "SpatialMolecules", "SpatialNmol", "SpatialMolsSize", "SpatialMolsAlpha",
+    "SpatialHideCellColors", "SpatialCustomMolsCols",
+    "SpatialFeatureGeneSymbol", "SpatialFeatureAssay", "SpatialFeatureSlot",
+    "SpatialFeatureLowColor", "SpatialFeatureHighColor",
+    "SpatialMinCutoff", "SpatialMaxCutoff",
+    "SpatialBlend", "SpatialBlendThreshold", "SpatialBlendNegativeColor",
+    "SpatialBlendFeature1Color", "SpatialBlendFeature2Color"
+  )
+  shared_old <- setdiff(grep("^Spatial", names(hints), value = TRUE), page_specific_old)
+  for (old in shared_old) {
+    suffix <- sub("^Spatial", "", old)
+    hints[[paste0("SpatialCluster", suffix)]] <- hints[[old]]
+    hints[[paste0("SpatialFeature", suffix)]] <- hints[[old]]
+    hints[[paste0("SpatialLinked", suffix)]] <- hints[[old]]
+  }
+  hints[["SpatialLinkedReduction"]] <- "Dimensionality reduction used for the scatter panel (e.g. UMAP, t-SNE or PCA)."
+  hints[["SpatialLinkedDim1"]] <- "First dimension of the reduction plotted on the x-axis."
+  hints[["SpatialLinkedDim2"]] <- "Second dimension of the reduction plotted on the y-axis."
+  hints[["SpatialLinkedGroup"]] <- "Metadata column used to colour both panels; 'Current identities' uses Idents(object)."
+  hints[["SpatialLinkedDimPointSize"]] <- "Point size in the dimensionality-reduction panel."
+  hints[["SpatialLinkedSpatialSize"]] <- "Point size in the spatial panel (ggplot point size)."
+  hints[["SpatialLinkedUnselectedAlpha"]] <- "Opacity of points that are not selected; selected points are drawn at full opacity."
+  hints[["SpatialLinkedGreyUnselected"]] <- "Draw unselected cells in grey instead of their group colour; selected cells keep their group colour."
+  hints[["SpatialLinkedShowLegend"]] <- "Show the group colour legend next to the UMAP panel."
+  hints[["SpatialLinkedCrop"]] <- "Crop the tissue panel to the extent of the spots; turn off to show the full tissue image."
+  hints[["SpatialLinkedAxes"]] <- "Show x/y axes on the FOV spatial panel."
+  hints[["SpatialLinkedDarkBackground"]] <- "Use a dark panel background for the FOV spatial panel."
+  hints[["SpatialClusterShowLabel"]] <- hints[["SpatialShowLabel"]]
+  hints[["SpatialClusterLabelSize"]] <- hints[["SpatialLabelSize"]]
+  hints[["SpatialClusterLabelRepel"]] <- hints[["SpatialLabelRepel"]]
+  hints[["SpatialClusterHighlightedClusters"]] <- hints[["SpatialHighlightedClusters"]]
+  hints[["SpatialClusterMolecules"]] <- hints[["SpatialMolecules"]]
+  hints[["SpatialClusterNmol"]] <- hints[["SpatialNmol"]]
+  hints[["SpatialClusterMolsSize"]] <- hints[["SpatialMolsSize"]]
+  hints[["SpatialClusterMolsAlpha"]] <- hints[["SpatialMolsAlpha"]]
+  hints[["SpatialClusterHideCellColors"]] <- hints[["SpatialHideCellColors"]]
+  hints[["SpatialClusterCustomMolsCols"]] <- hints[["SpatialCustomMolsCols"]]
+  hints[["SpatialFeatureMinCutoff"]] <- hints[["SpatialMinCutoff"]]
+  hints[["SpatialFeatureMaxCutoff"]] <- hints[["SpatialMaxCutoff"]]
+  hints[["SpatialFeatureBlend"]] <- hints[["SpatialBlend"]]
+  hints[["SpatialFeatureBlendThreshold"]] <- hints[["SpatialBlendThreshold"]]
+  hints[["SpatialFeatureBlendNegativeColor"]] <- hints[["SpatialBlendNegativeColor"]]
+  hints[["SpatialFeatureBlendFeature1Color"]] <- hints[["SpatialBlendFeature1Color"]]
+  hints[["SpatialFeatureBlendFeature2Color"]] <- hints[["SpatialBlendFeature2Color"]]
+  hints[["SpatialVFImage"]] <- "Image whose cell coordinates are used for the spatial statistic. FOV images always use centroids (one coordinate per cell)."
+  hints[["SpatialVFAssay"]] <- "Assay that supplies expression values. Start with the assay paired with the image; a normalized assay such as SCT can also be used if it contains the image cells."
+  hints[["SpatialVFLayer"]] <- "Expression layer tested. scale.data and data are normalized layers; counts is unnormalized and is mainly useful when no other layer exists."
+  hints[["SpatialVFFeatureSource"]] <- "Which features to test: the assay's VariableFeatures, names you enter, or every feature in the layer (limited to 2,000)."
+  hints[["SpatialVFTopN"]] <- "Number of top VariableFeatures to test (the first N of the assay's VariableFeatures that exist in the selected layer). Runtime grows linearly with the number of features."
+  hints[["SpatialVFCustomFeatures"]] <- "Feature names separated by commas, spaces or semicolons. Only features present in the selected layer are tested."
+  hints[["SpatialVFMethod"]] <- "Moran's I (spatial autocorrelation, ranked by p-value then |I|) or mark variogram (ranked by r.metric ascending). Methods whose optional packages are missing are not offered."
+  hints[["SpatialVFRMetric"]] <- "Distance (in image coordinate units) at which the mark variogram is read. The result is reported as r.metric.<value>; lower values indicate stronger spatial patterning."
+  hints[["SpatialVFTopFlag"]] <- "Mark the top N ranked features as spatially variable (the *.spatially.variable column). All features still appear in the table with their rank."
+  hints[["SpatialVFBin"]] <- "Average expression and coordinates over an x by y spatial grid before scoring. Recommended for images with more than 12,000 cells; needed for Visium HD and full-size Xenium images."
+  hints[["SpatialVFXcuts"]] <- "Number of grid bins along the x axis when binning (2-200)."
+  hints[["SpatialVFYcuts"]] <- "Number of grid bins along the y axis when binning (2-200)."
+  hints
 }
 
 # Render the hint vector as a single-quoted JavaScript object literal.
@@ -411,13 +526,15 @@ param_option_hints <- function() {
       "Conserved Markers" = "Test every cluster on its own in every condition and keep only the genes that pass the thresholds in all of them.",
       "Two-group DEGs" = "Compare two groups you define. Cells can be filtered before the comparison.",
       "Custom Parameters" = "Assay, statistical test, log fold change and expression thresholds used by every analysis on this page.",
-      "Sample-level (pseudobulk)" = "Sum the cells of each sample into one profile and test at the sample level, so cells from one donor are not treated as independent replicates."
+      "Sample-level (pseudobulk)" = "Sum the cells of each sample into one profile and test at the sample level, so cells from one donor are not treated as independent replicates.",
+      "Spatially Variable Features" = "Rank genes by spatial patterning on the tissue image (Seurat FindSpatiallyVariableFeatures). Does not use cluster groups."
     ),
     "DegsResultTabs" = c(
       "Cluster Markers" = "Marker genes of every cluster, from the first analysis tab.",
       "Conserved Markers" = "The conserved marker test from the second analysis tab; every cluster is tested separately in each condition.",
       "Two-group DEGs" = "The single comparison you set up in the third analysis tab.",
-      "Sample-level (pseudobulk)" = "The sample-level test from the fourth analysis tab; every comparison keeps its own rows."
+      "Sample-level (pseudobulk)" = "The sample-level test from the fourth analysis tab; every comparison keeps its own rows.",
+      "Spatially Variable Features" = "Ranked spatially variable features from the spatial analysis tab."
     ),
     "featurecorrelationtabbox-container" = c(
       "Top correlated pairs" = "Return the top N correlated gene pairs; set N on the right.",
@@ -437,6 +554,234 @@ param_option_hints_js <- function(option_hints) {
            "}")
   }, character(1))
   paste0("{", paste0(parts, collapse = ","), "}")
+}
+
+# ---- Spatial Plot UI helpers shared by the Cluster and Feature pages ----
+# Both pages get the same shared controls with page-prefixed IDs
+# (SpatialCluster* / SpatialFeature*); server-side observers keep the two
+# copies in sync through spatial_shared.
+
+spatial_ui_points <- function(prefix) {
+  id <- function(s) paste0(prefix, s)
+  param_subgroup(
+    "Points",
+    conditionalPanel(
+      condition = "output.spatial_image_kind == 'fov'",
+      sliderInput(id("CellSize"), label = "Cell size:", min = 0.05, max = 5, value = 0.5, step = 0.05)
+    ),
+    conditionalPanel(
+      condition = "output.spatial_image_kind != 'fov'",
+      sliderInput(id("PointSize"), label = "Spot size (pt.size.factor):", min = 0.05, max = 30, value = 1.6, step = 0.05),
+      sliderInput(id("Stroke"), label = "Spot border width (0 = none):", min = 0, max = 2, value = 0, step = 0.05)
+    ),
+    sliderInput(id("PointOpacity"), label = "Point opacity:", min = 0.05, max = 1, value = 1, step = 0.05),
+    checkboxInput(id("Crop"), label = "Crop to spots / cells", TRUE)
+  )
+}
+
+spatial_ui_tissue <- function(prefix) {
+  id <- function(s) paste0(prefix, s)
+  param_subgroup(
+    "Tissue image & boundaries",
+    conditionalPanel(
+      condition = "output.spatial_image_kind != 'fov'",
+      sliderInput(id("ImageOpacity"), label = "Tissue image opacity:", min = 0, max = 1, value = 1, step = 0.05),
+      withSpinner(uiOutput(id("ImageScale.UI")), proxy.height = "10px"),
+      conditionalPanel(
+        condition = "output.spatial_has_segmentations == true",
+        checkboxInput(id("Segmentations"), label = "Draw cell segmentations (polygons)", FALSE)
+      )
+    ),
+    conditionalPanel(
+      condition = "output.spatial_image_kind == 'fov'",
+      checkboxInput(id("DarkBackground"), label = "Dark background", TRUE),
+      checkboxInput(id("Axes"), label = "Show axes", FALSE),
+      checkboxInput(id("CoordFixed"), label = "Fixed aspect ratio", TRUE),
+      selectInput(id("FlipXY"), "Flip axes (flip_xy):",
+                  choices = c("Default" = "default", "TRUE (swap x/y)" = "true", "FALSE" = "false"),
+                  selected = "default"),
+      withSpinner(uiOutput(id("Boundary.UI")), proxy.height = "10px"),
+      checkboxInput(id("Overlap"), label = "Overlay multiple boundaries into one plot (overlap)", TRUE),
+      colourpicker::colourInput(id("BorderColor"), "Boundary border color:", "#FFFFFF", showColour = "both", palette = "square", width = "100%"),
+      sliderInput(id("BorderWidth"), label = "Boundary border width:", min = 0, max = 2, value = 0.3, step = 0.05)
+    )
+  )
+}
+
+spatial_ui_cells_shown <- function(prefix) {
+  id <- function(s) paste0(prefix, s)
+  conditionalPanel(
+    condition = "output.spatial_image_kind == 'fov'",
+    param_subgroup(
+      "Cells shown (FOV only)",
+      withSpinner(uiOutput(id("CellFilterColumn.UI")), proxy.height = "10px"),
+      conditionalPanel(
+        condition = paste0("input.", id("CellFilterColumn"), " != null && input.", id("CellFilterColumn"), " != '__all__'"),
+        withSpinner(uiOutput(id("CellFilterGroups.UI")), proxy.height = "10px")
+      ),
+      p("Leave the groups empty to show all cells. Feature colours are scaled on the kept cells only; molecule overlays ignore this filter.",
+        style = "font-size: 11px; color: #5C636A; margin: 4px 0 0 0;")
+    )
+  )
+}
+
+spatial_ui_legend <- function(prefix, blend_aware = FALSE) {
+  id <- function(s) paste0(prefix, s)
+  if (isTRUE(blend_aware)) {
+    param_subgroup(
+      "Legend",
+      conditionalPanel(
+        condition = paste0("!(output.spatial_image_kind == 'fov' && input.", id("Blend"), " == true)"),
+        checkboxInput(id("ShowLegend"), label = "Show legend", TRUE)
+      ),
+      conditionalPanel(
+        condition = paste0("output.spatial_image_kind == 'fov' && input.", id("Blend"), " == true"),
+        p("The blend colour key panel is always drawn by Seurat and cannot be hidden.",
+          style = "font-size: 11px; color: #5C636A; margin: 4px 0 0 0;")
+      )
+    )
+  } else {
+    param_subgroup("Legend", checkboxInput(id("ShowLegend"), label = "Show legend", TRUE))
+  }
+}
+
+spatial_ui_canvas <- function(prefix) {
+  id <- function(s) paste0(prefix, s)
+  param_subgroup(
+    "Canvas",
+    checkboxInput(id("PlotMode"), label = "Automatically adjust plotting area", TRUE),
+    conditionalPanel(
+      condition = paste0("input.", id("PlotMode"), " == true"),
+      sliderInput(id("PlotHWRatio"), label = "Adjust Height/Width Ratio", min = 0.1, max = 4, value = 0.9)
+    ),
+    conditionalPanel(
+      condition = paste0("input.", id("PlotMode"), " != true"),
+      div(class = "se-tip-box",
+          p("Tip: drag the right or bottom edge to resize the plot.", class = "se-note-text"))
+    )
+  )
+}
+
+spatial_tab_item <- function(tab_name, prefix, title, plot_id, download_id,
+                             data_ui, options_ui, subtitle_data, subtitle_options) {
+  tabItem(
+    tabName = tab_name,
+    div(
+      class = "se-page-hint",
+      icon("circle-info"),
+      tags$span("The plot updates automatically as you change the settings. Hover over a parameter label to see what it does. Objects that store a high-resolution tissue image can take 10-35 s per render; set 'Tissue image opacity' to 0 for fast rendering.")
+    ),
+    div(class = "row se-tight-row",
+        box(title = title,
+            uiOutput(paste0(plot_id, "_resizable_ui")),
+            div(style = "display:inline-block; float:right",
+                downloadButton(download_id, label = "Download PDF", class = "btn-default btn-action")),
+            width = 9, status = "primary", collapsible = TRUE, solidHeader = TRUE),
+        box(title = div(
+              icon("sliders-h"),
+              strong(" Plot Settings"),
+              style = "display: flex; align-items: center; gap: 8px; color: white;"
+            ),
+            solidHeader = TRUE, status = "primary", width = 3,
+            conditionalPanel(
+              condition = "output.spatial_has_images == true",
+              param_group_collapse(
+                id = paste0(tab_name, "_data"), title = "Data Selection",
+                icon_name = "database", color = "#3b82f6",
+                subtitle = subtitle_data,
+                withSpinner(uiOutput(paste0(prefix, "Image.UI")), proxy.height = "10px"),
+                uiOutput(paste0(prefix, "InfoNote.UI")),
+                data_ui,
+                spatial_ui_cells_shown(prefix)
+              ),
+              param_group_collapse(
+                id = paste0(tab_name, "_options"), title = "Plot Options",
+                icon_name = "sliders-h", color = "#f59e0b",
+                subtitle = subtitle_options,
+                options_ui
+              )
+            ),
+            conditionalPanel(
+              condition = "output.spatial_has_images == false",
+              p("No spatial images found in this object. Load a Visium, Visium HD, Xenium or Slide-seq object to use this page.",
+                style = "font-size: 12px; color: #5C636A; margin: 0;")
+            )
+        )
+    )
+  )
+}
+
+spatial_linked_ui <- function() {
+  tabItem(
+    tabName = "spatial_linked",
+    div(
+      class = "se-page-hint",
+      icon("circle-info"),
+      tags$span("Brush a region in the UMAP or tissue panel to highlight the selected cells in both panels; click a point to highlight all cells of its group. Hover a point to see the cell id and group. Use Reset to clear the selection.")
+    ),
+    div(class = "row se-tight-row",
+        box(title = "Linked Spatial Plot",
+            uiOutput("SpatialLinkedContent.UI"),
+            width = 9, status = "primary", collapsible = TRUE, solidHeader = TRUE),
+        box(title = div(
+              icon("sliders-h"),
+              strong(" Plot Settings"),
+              style = "display: flex; align-items: center; gap: 8px; color: white;"
+            ),
+            solidHeader = TRUE, status = "primary", width = 3,
+            conditionalPanel(
+              condition = "output.spatial_linked_ready == true",
+              param_group_collapse(
+                id = "spatial_linked_data", title = "Data Selection",
+                icon_name = "database", color = "#3b82f6",
+                subtitle = "Choose the reduction, dimensions, image and grouping to link.",
+                withSpinner(uiOutput("SpatialLinkedReduction.UI"), proxy.height = "10px"),
+                withSpinner(uiOutput("SpatialLinkedDims.UI"), proxy.height = "10px"),
+                withSpinner(uiOutput("SpatialLinkedImage.UI"), proxy.height = "10px"),
+                uiOutput("SpatialLinkedInfoNote.UI"),
+                conditionalPanel(
+                  condition = "output.spatial_image_kind != 'fov'",
+                  withSpinner(uiOutput("SpatialLinkedImageScale.UI"), proxy.height = "10px")
+                ),
+                withSpinner(uiOutput("SpatialLinkedGroup.UI"), proxy.height = "10px")
+              ),
+              param_group_collapse(
+                id = "spatial_linked_options", title = "Selection & Appearance",
+                icon_name = "sliders-h", color = "#f59e0b",
+                subtitle = "Point size, selection opacity, highlighting and legend.",
+                param_subgroup(
+                  "Points",
+                  sliderInput("SpatialLinkedDimPointSize", "UMAP point size:", min = 0.1, max = 5, value = 1, step = 0.1),
+                  withSpinner(uiOutput("SpatialLinkedSpatialSize.UI"), proxy.height = "10px"),
+                  sliderInput("SpatialLinkedUnselectedAlpha", "Opacity of unselected points:", min = 0, max = 1, value = 0.1, step = 0.05),
+                  checkboxInput("SpatialLinkedGreyUnselected", "Draw unselected cells in grey", FALSE),
+                  checkboxInput("SpatialLinkedShowLegend", "Show group legend", TRUE)
+                ),
+                conditionalPanel(
+                  condition = "output.spatial_image_kind != 'fov'",
+                  param_subgroup(
+                    "Tissue image",
+                    checkboxInput("SpatialLinkedCrop", "Crop spatial panel to spots", TRUE)
+                  )
+                ),
+                conditionalPanel(
+                  condition = "output.spatial_image_kind == 'fov'",
+                  param_subgroup(
+                    "FOV appearance",
+                    checkboxInput("SpatialLinkedAxes", "Show axes", FALSE),
+                    checkboxInput("SpatialLinkedDarkBackground", "Dark background", FALSE)
+                  )
+                )
+              )
+            ),
+            conditionalPanel(
+              condition = "output.spatial_linked_ready == false",
+              p("This page needs a Seurat object with both a spatial image and a dimensionality reduction (e.g. UMAP, t-SNE or PCA).",
+                style = "font-size: 12px; color: #5C636A; margin: 0;")
+            )
+        )
+    )
+  )
 }
 
 #' generate the body UI for each menu item specified in `explorer_sidebar_ui`
@@ -646,6 +991,106 @@ explorer_body_ui <- function(tab_list){
                                         )
                                       )
   )
+  # ---- Spatial Cluster Plot page ----
+  spatial_cluster_options_ui <- tagList(
+    spatial_ui_points("SpatialCluster"),
+    conditionalPanel(
+      condition = "output.spatial_image_kind != 'fov'",
+      param_subgroup(
+        "Labels",
+        checkboxInput("SpatialClusterShowLabel", label = "Show group labels", FALSE),
+        conditionalPanel(
+          condition = "input.SpatialClusterShowLabel == true",
+          sliderInput("SpatialClusterLabelSize", label = "Label size:", min = 1, max = 20, value = 5),
+          checkboxInput("SpatialClusterLabelRepel", label = "Repel labels", FALSE)
+        )
+      )
+    ),
+    param_subgroup(
+      "Highlight",
+      withSpinner(uiOutput("SpatialClusterHighlightedClusters.UI"), proxy.height = "10px"),
+      p("Selected clusters keep their colours; all other cells / spots are drawn in light grey. Leave empty to colour every cluster normally.",
+        style = "font-size: 11px; color: #5C636A; margin: 4px 0 0 0;")
+    ),
+    spatial_ui_tissue("SpatialCluster"),
+    conditionalPanel(
+      condition = "output.spatial_image_kind == 'fov' && output.spatial_has_molecules == true",
+      param_subgroup(
+        "Molecules (FOV only)",
+        textAreaInput("SpatialClusterMolecules", "Molecules (one gene per line):", value = "", height = '60px', resize = "vertical"),
+        numericInput("SpatialClusterNmol", "Max molecules per gene:", value = 10000, min = 100, max = 200000, step = 1000),
+        sliderInput("SpatialClusterMolsSize", label = "Molecule point size:", min = 0.01, max = 2, value = 0.1, step = 0.01),
+        sliderInput("SpatialClusterMolsAlpha", label = "Molecule opacity:", min = 0.05, max = 1, value = 1, step = 0.05),
+        checkboxInput("SpatialClusterHideCellColors", label = "Hide cell colours (molecules only)", FALSE),
+        checkboxInput("SpatialClusterCustomMolsCols", label = "Custom molecule colours", FALSE),
+        conditionalPanel(
+          condition = "input.SpatialClusterCustomMolsCols == true",
+          uiOutput("SpatialClusterMolsColors.UI")
+        ),
+        uiOutput("SpatialClusterMolsNote.UI"),
+        p("Lower Point opacity (e.g. 0.3) to make molecules stand out. When a gene has more molecules than the cap, Seurat randomly subsamples them on every render.",
+          style = "font-size: 11px; color: #5C636A; margin: 4px 0 0 0;")
+      )
+    ),
+    spatial_ui_legend("SpatialCluster", blend_aware = FALSE),
+    spatial_ui_canvas("SpatialCluster")
+  )
+  tab_list[["spatial_cluster"]] = spatial_tab_item(
+    tab_name = "spatial_cluster", prefix = "SpatialCluster",
+    title = "Spatial Cluster Plot", plot_id = "spatialclusterplot",
+    download_id = "downloadspatialclusterplot",
+    data_ui = withSpinner(uiOutput("SpatialClusterResolution.UI"), proxy.height = "10px"),
+    options_ui = spatial_cluster_options_ui,
+    subtitle_data = "Choose the image / FOV, then colour it and optionally highlight cluster groups.",
+    subtitle_options = "Points, labels, highlight, tissue image, boundaries, molecules, legend, and the plotting area."
+  )
+
+  # ---- Spatial Feature Plot page ----
+  spatial_feature_options_ui <- tagList(
+    spatial_ui_points("SpatialFeature"),
+    spatial_ui_tissue("SpatialFeature"),
+    param_subgroup(
+      "Expression",
+      sliderInput("SpatialFeatureMinCutoff", label = "Min expression cutoff (%):", min = 0, max = 100, value = 0),
+      sliderInput("SpatialFeatureMaxCutoff", label = "Max expression cutoff (%):", min = 0, max = 100, value = 100),
+      conditionalPanel(
+        condition = "output.spatial_image_kind == 'fov'",
+        checkboxInput("SpatialFeatureBlend", label = "Blend two features (co-expression)", FALSE),
+        conditionalPanel(
+          condition = "input.SpatialFeatureBlend != true",
+          colourpicker::colourInput("SpatialFeatureLowColor", "Lowest expression color:", "#E5E5E5", showColour = "both", palette = "square", width = "100%"),
+          colourpicker::colourInput("SpatialFeatureHighColor", "Highest expression color:", "#FF0000", showColour = "both", palette = "square", width = "100%")
+        ),
+        conditionalPanel(
+          condition = "input.SpatialFeatureBlend == true",
+          p("Blend needs exactly 2 genes: the first uses Feature 1 color, the second Feature 2 color. Seurat draws both features, their blend and a colour key; multiple boundaries are overlaid automatically.",
+            style = "font-size: 11px; color: #5C636A; margin: 0 0 6px 0;"),
+          sliderInput("SpatialFeatureBlendThreshold", label = "Blend threshold (low -> high signal):", min = 0.05, max = 0.95, value = 0.5, step = 0.05),
+          colourpicker::colourInput("SpatialFeatureBlendNegativeColor", "Double-negative color:", "#D3D3D3", showColour = "both", palette = "square", width = "100%"),
+          colourpicker::colourInput("SpatialFeatureBlendFeature1Color", "Feature 1 color:", "#FF0000", showColour = "both", palette = "square", width = "100%"),
+          colourpicker::colourInput("SpatialFeatureBlendFeature2Color", "Feature 2 color:", "#00FF00", showColour = "both", palette = "square", width = "100%")
+        )
+      )
+    ),
+    spatial_ui_legend("SpatialFeature", blend_aware = TRUE),
+    spatial_ui_canvas("SpatialFeature")
+  )
+  tab_list[["spatial_feature"]] = spatial_tab_item(
+    tab_name = "spatial_feature", prefix = "SpatialFeature",
+    title = "Spatial Feature Plot", plot_id = "spatialfeatureplot",
+    download_id = "downloadspatialfeatureplot",
+    data_ui = tagList(
+      textAreaInput("SpatialFeatureGeneSymbol", "Gene Symbol:", value = "", height = '80px', resize = "vertical"),
+      uiOutput("SpatialFeaturehints.UI"),
+      withSpinner(uiOutput("SpatialFeatureAssays.UI"), proxy.height = "10px"),
+      uiOutput("SpatialFeatureAssayNote.UI"),
+      withSpinner(uiOutput("SpatialFeatureAssaySlots.UI"), proxy.height = "10px")
+    ),
+    options_ui = spatial_feature_options_ui,
+    subtitle_data = "Choose the image / FOV, genes and the assay / slot to colour the image by expression.",
+    subtitle_options = "Points, tissue image, boundaries, expression scale, legend, and the plotting area."
+  )
+  tab_list[["spatial_linked"]] = spatial_linked_ui()
   tab_list[["vlnplot"]] = tabItem(tabName = "vlnplot",
                                   div(
                                     class = "se-page-hint",
@@ -1399,7 +1844,7 @@ explorer_body_ui <- function(tab_list){
                                        # by the shared .nav-tabs > li.header rules.
                                        title = h4(
                                          icon("chart-line"),
-                                         "Find Markers or DEGs",
+                                         "Find Markers, DEGs & Spatial Features",
                                          style = "margin: 0; color: #047857; font-weight: 600; display: flex; align-items: center; gap: 8px;"
                                        ),
                                        id = "tabset_degs", width = 12,
@@ -1503,6 +1948,77 @@ explorer_body_ui <- function(tab_list){
                                                           title = "Run the sample-level test on the current design. Each comparison is computed separately and the run can be cancelled after the current one.",
                                                           class = "btn-primary btn-action")
                                             )),
+                                   tabPanel("Spatially Variable Features", value = "spatial_vf_tab",
+                                            div(
+                                              class = "se-section",
+                                              h4(icon("map-location-dot"), "Spatial image and features", style = "color: #1D4ED8; margin-bottom: 12px; font-weight: 600; display: flex; align-items: center; gap: 8px;"),
+                                              p("Rank genes by spatial patterning across the tissue image with Seurat's FindSpatiallyVariableFeatures(). This analysis uses image coordinates rather than cluster groups; it runs on a local copy and does not modify the loaded object.", style = "color: #5C636A; margin-bottom: 15px;"),
+                                              withSpinner(uiOutput("SpatialVFImage.UI"), proxy.height = "10px"),
+                                              withSpinner(uiOutput("SpatialVFAssay.UI"), proxy.height = "10px"),
+                                              withSpinner(uiOutput("SpatialVFAssayNote.UI"), proxy.height = "10px"),
+                                              withSpinner(uiOutput("SpatialVFLayer.UI"), proxy.height = "10px"),
+                                              withSpinner(uiOutput("SpatialVFLayerNote.UI"), proxy.height = "10px")
+                                            ),
+                                            conditionalPanel(
+                                              condition = "output.spatial_has_images",
+                                            div(
+                                              class = "se-section",
+                                              h4(icon("sliders-h"), "Features and method", style = "color: #B45309; margin-bottom: 12px; font-weight: 600; display: flex; align-items: center; gap: 8px;"),
+                                              tags$label(class = "se-field-label", `for` = "SpatialVFFeatureSource", "Features to test"),
+                                              shinyWidgets::radioGroupButtons(
+                                                inputId = "SpatialVFFeatureSource",
+                                                label = NULL,
+                                                choices = c("Variable features" = "variable",
+                                                            "Custom features" = "custom",
+                                                            "All features" = "all"),
+                                                selected = "variable",
+                                                status = "primary",
+                                                justified = FALSE
+                                              ),
+                                              conditionalPanel(
+                                                condition = "input.SpatialVFFeatureSource == 'variable'",
+                                                div(style = "margin-top: 12px;",
+                                                  numericInput("SpatialVFTopN", "Number of variable features to test:",
+                                                               value = 100, min = 2, max = 2000, step = 10)
+                                                )
+                                              ),
+                                              conditionalPanel(
+                                                condition = "input.SpatialVFFeatureSource == 'custom'",
+                                                div(style = "margin-top: 12px;",
+                                                  textInput("SpatialVFCustomFeatures", "Feature names (comma or space separated):",
+                                                            value = "", placeholder = "e.g. Gpx3, Slc5a2, Apoa4")
+                                                )
+                                              ),
+                                              uiOutput("SpatialVFFeatureNote.UI"),
+                                              withSpinner(uiOutput("SpatialVFMethod.UI"), proxy.height = "10px"),
+                                              uiOutput("SpatialVFMethodNote.UI"),
+                                              conditionalPanel(
+                                                condition = "input.SpatialVFMethod == 'markvariogram'",
+                                                numericInput("SpatialVFRMetric", "r.metric (mark variogram distance):",
+                                                             value = 5, min = 0.1, step = 0.5)
+                                              ),
+                                              numericInput("SpatialVFTopFlag", "Flag top N features as spatially variable:",
+                                                           value = 2000, min = 1, step = 100),
+                                              checkboxInput("SpatialVFBin", "Average into a spatial grid (binning; needed for large images)", value = FALSE),
+                                              conditionalPanel(
+                                                condition = "input.SpatialVFBin",
+                                                fluidRow(
+                                                  column(6, numericInput("SpatialVFXcuts", "Grid bins (x):",
+                                                                         value = 50, min = 2, max = 200, step = 1)),
+                                                  column(6, numericInput("SpatialVFYcuts", "Grid bins (y):",
+                                                                         value = 50, min = 2, max = 200, step = 1))
+                                                )
+                                              ),
+                                              uiOutput("SpatialVFEstimate.UI")
+                                            ),
+                                            div(style = "text-align: center; margin-top: 20px;",
+                                              actionButton("SpatialVFRun",
+                                                          icon = shiny::icon("magnifying-glass-chart"),
+                                                          label = "Find spatially variable features",
+                                                          title = "Run FindSpatiallyVariableFeatures on a local copy of the selected assay. Binning, feature count and cell count are validated before running.",
+                                                          class = "btn-primary btn-action")
+                                            )
+                                            )),
                                    tabPanel("Custom Parameters",
                                             div(
                                               class = "se-section",
@@ -1538,7 +2054,7 @@ explorer_body_ui <- function(tab_list){
                                  ),  # end of col-xs-12 div (tabBox)
 
                                conditionalPanel(
-                                 condition = "!output.degs_markers_ready && !output.conserved_ready && !output.degs_twogroup_ready && !output.pb_ready",
+                                 condition = "!output.degs_markers_ready && !output.conserved_ready && !output.degs_twogroup_ready && !output.pb_ready && !output.spatial_vf_ready",
                                  div(class = "se-empty-state", style = "margin-left: 15px; margin-right: 15px;",
                                      icon("arrow-down"),
                                      tags$span("Set the options, then click Analyze. Results will appear here."))
@@ -4250,6 +4766,19 @@ explorer_global_css <- function() {
               animation-iteration-count: 1 !important;
             }
           }
+
+          /* Spatial pages and Spatially Variable Features are only offered
+             when the loaded object carries a supported spatial image. The
+             server toggles body.se-has-spatial for such objects. */
+          body:not(.se-has-spatial) .sidebar-menu li:has(> a[data-value=spatial_cluster]),
+          body:not(.se-has-spatial) .sidebar-menu li:has(> a[data-value=spatial_feature]),
+          body:not(.se-has-spatial) .sidebar-menu li:has(> a[data-value=spatial_linked]),
+          body:not(.se-has-spatial) #tabset_degs li:has(> a[data-value=spatial_vf_tab]),
+          body:not(.se-has-spatial) #DegsResultTabs li:has(> a[data-value=spatial_vf]),
+          body:not(.se-has-spatial) .tab-pane[data-value=spatial_vf_tab],
+          body:not(.se-has-spatial) .tab-pane[data-value=spatial_vf] {
+            display: none !important;
+          }
         "))
       )
 }
@@ -4563,6 +5092,33 @@ explorer_global_scripts <- function() {
               adjustVisibleTables();
             })();
           })();
+        ")),
+        # Spatial pages and Spatially Variable Features are shown only for
+        # objects with a supported spatial image. The server sends the flag;
+        # when it turns false, move off any tab that has just been hidden.
+        tags$script(HTML("
+          Shiny.addCustomMessageHandler('se-spatial-availability', function(has) {
+            var show = has === true;
+            if (window.jQuery) {
+              window.jQuery('body').toggleClass('se-has-spatial', show);
+            } else if (document.body) {
+              document.body.classList.toggle('se-has-spatial', show);
+            }
+            if (!show && window.jQuery) {
+              var $ = window.jQuery;
+              if ($('.sidebar-menu li.active > a[data-value^=spatial_]').length) {
+                $('.sidebar-menu a[data-value=dimplot]').first().trigger('click');
+              }
+              if ($('#tabset_degs li.active > a[data-value=spatial_vf_tab]').length) {
+                var degsTab = $('#tabset_degs li').filter(':visible').first().children('a');
+                if (degsTab.length) degsTab.trigger('click');
+              }
+              if ($('#DegsResultTabs li.active > a[data-value=spatial_vf]').length) {
+                var resTab = $('#DegsResultTabs li').filter(':visible').first().children('a');
+                if (resTab.length) resTab.trigger('click');
+              }
+            }
+          });
         "))
   )
 }
@@ -4810,7 +5366,7 @@ degs_result_tab <- function(prefix, label, title, link_id, extra = NULL) {
 # past the first two.
 degs_results_panel <- function() {
   conditionalPanel(
-    condition = "output.degs_markers_ready || output.conserved_ready || output.degs_twogroup_ready || output.pb_ready",
+    condition = "output.degs_markers_ready || output.conserved_ready || output.degs_twogroup_ready || output.pb_ready || output.spatial_vf_ready",
     div(
       class = "col-xs-12",
       div(
@@ -4857,7 +5413,11 @@ degs_results_panel <- function() {
                                 "Sample-level Results (pseudobulk)",
                                 "ExternalLinks_pb.UI",
                                 extra = tagList(uiOutput("PbComparison.UI"),
-                                                uiOutput("PbRowsNote.UI")))
+                                                uiOutput("PbRowsNote.UI"))),
+                degs_result_tab("spatial_vf", "Spatially Variable Features",
+                                "Spatially Variable Feature Results",
+                                "ExternalLinks_spatial_vf.UI",
+                                extra = tagList(uiOutput("SpatialVFNotes.UI")))
               )
             )
           )

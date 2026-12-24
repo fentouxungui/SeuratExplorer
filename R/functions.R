@@ -3766,3 +3766,1043 @@ deg_params_line <- function(assay, test, logfc, min_pct, min_diff) {
       tags$b(paste0("min expressing fraction = ", min_pct)), ", ",
       tags$b(paste0("min fraction difference = ", min_diff)), ".")
 }
+
+############################## Spatial Plot (BETA)
+
+# Names of the images stored in the object (character(0) for dissociated data).
+spatial_images <- function(obj) {
+  if (is.null(obj)) return(character(0))
+  tryCatch(SeuratObject::Images(obj), error = function(e) character(0))
+}
+
+# Which plotting family an image needs: FOV-based imaging data (Xenium,
+# MERSCOPE, CosMx, CODEX, Atera) use ImageDimPlot/ImageFeaturePlot; Visium (V1,
+# V2, HD), Slide-seq and STARmap use SpatialDimPlot/SpatialFeaturePlot.
+# Note: in Seurat 6 VisiumV2 inherits from FOV, so check the Visium / sequencing
+# classes before FOV.
+spatial_image_kind <- function(img) {
+  if (inherits(img, c("VisiumV1", "VisiumV2", "SlideSeq", "STARmap"))) return("spatial")
+  if (inherits(img, "FOV")) return("fov")
+  "unknown"
+}
+
+# TRUE when the object carries at least one spatial image the spatial pages
+# can display (Visium / Visium HD / Slide-seq / STARmap or a FOV-based imaging
+# image). Pure scRNA-seq objects have no images and return FALSE; objects whose
+# only images are of an unsupported class also return FALSE.
+object_has_spatial_data <- function(obj) {
+  if (is.null(obj)) return(FALSE)
+  imgs <- spatial_images(obj)
+  if (!length(imgs)) return(FALSE)
+  any(vapply(imgs, function(nm) {
+    img <- tryCatch(obj[[nm]], error = function(e) NULL)
+    !is.null(img) && spatial_image_kind(img) %in% c("spatial", "fov")
+  }, logical(1)))
+}
+
+# Image scale factors that can be passed to image.scale: Seurat's SpatialPlot
+# only accepts "lowres" / "hires", and each must be a single finite number.
+# Polygon images of a Visium HD object store `spot = numeric(0)`, so length()
+# must be checked as well.
+spatial_scale_options <- function(img) {
+  sf <- tryCatch(Seurat::ScaleFactors(img), error = function(e) NULL)
+  if (is.null(sf)) return(character(0))
+  keep <- intersect(c("lowres", "hires"), names(sf))
+  keep[vapply(sf[keep], function(x) is.numeric(x) && length(x) == 1L && is.finite(x), logical(1))]
+}
+
+# Default image: FOV objects use DefaultFOV(); otherwise the images belonging
+# to the default assay (Images(obj, assay = DefaultAssay(obj)), the same rule
+# SpatialPlot uses), and finally the first image.
+spatial_default_image <- function(obj) {
+  imgs <- spatial_images(obj)
+  if (!length(imgs)) return(NULL)
+  is_fov <- vapply(imgs, function(nm) {
+    img <- tryCatch(obj[[nm]], error = function(e) NULL)
+    !is.null(img) && identical(spatial_image_kind(img), "fov")
+  }, logical(1))
+  if (any(is_fov)) {
+    fov_names <- imgs[is_fov]
+    # DefaultFOV(obj) warns ("No FOV associated with assay ...") when the
+    # default assay has no FOV (e.g. an SCT assay added to a Xenium object).
+    # Pick the FOV attached to the default assay directly when possible.
+    da <- tryCatch(SeuratObject::DefaultAssay(obj), error = function(e) NULL)
+    if (!is.null(da) && length(da) == 1L && nzchar(da)) {
+      assoc <- vapply(fov_names, function(nm) {
+        a <- tryCatch(SeuratObject::DefaultAssay(obj[[nm]]), error = function(e) NULL)
+        if (is.null(a) || !length(a)) NA_character_ else as.character(a)[1]
+      }, character(1))
+      hit <- fov_names[!is.na(assoc) & assoc == da]
+      if (length(hit)) return(hit[1])
+    }
+    d <- tryCatch(suppressWarnings(SeuratObject::DefaultFOV(obj)), error = function(e) NULL)
+    if (!is.null(d) && length(d) && as.character(d)[1] %in% imgs) return(as.character(d)[1])
+    return(fov_names[1])
+  }
+  da <- tryCatch(SeuratObject::DefaultAssay(obj), error = function(e) NULL)
+  if (!is.null(da) && length(da) == 1L && nzchar(da)) {
+    cand <- tryCatch(SeuratObject::Images(obj, assay = da), error = function(e) NULL)
+    cand <- intersect(as.character(cand), imgs)
+    if (length(cand)) return(cand[1])
+  }
+  imgs[1]
+}
+
+# Coordinates as a numeric x/y matrix. VisiumV1 returns imagecol / imagerow
+# while VisiumV2 and FOV return x / y, so both layouts are accepted.
+spatial_coords_xy <- function(co) {
+  if (is.null(co) || !is.data.frame(co)) return(NULL)
+  if (all(c("x", "y") %in% colnames(co))) {
+    xy <- cbind(as.numeric(co$x), as.numeric(co$y))
+  } else if (all(c("imagecol", "imagerow") %in% colnames(co))) {
+    xy <- cbind(as.numeric(co$imagecol), as.numeric(co$imagerow))
+  } else if (ncol(co) >= 2L) {
+    xy <- cbind(as.numeric(co[[1]]), as.numeric(co[[2]]))
+  } else {
+    return(NULL)
+  }
+  xy[stats::complete.cases(xy), , drop = FALSE]
+}
+
+# Check the spot diameter stored in a Visium image's scale factors.
+# Seurat's Radius.VisiumV1/V2 computes (spot * image.scale) / max(dim(image)),
+# expecting `spot` to be the Space Ranger `spot_diameter_fullres` (full
+# resolution pixels, typically tens to hundreds). Some legacy VisiumV1 objects
+# store the `hires`/`lowres` scale factor there instead (e.g. 0.146), which
+# makes the computed radius ~600x too small so pt.size.factor cannot enlarge
+# the spots. Returns a list describing the problem and a geometry-derived
+# correction value, or NULL when the stored spot looks valid.
+spatial_spot_fix_info <- function(img) {
+  if (!inherits(img, c("VisiumV1", "VisiumV2"))) return(NULL)
+  sf <- tryCatch(Seurat::ScaleFactors(img), error = function(e) NULL)
+  if (is.null(sf)) return(NULL)
+  num1 <- function(x) {
+    if (is.null(x) || length(x) != 1L || !is.numeric(x) || !is.finite(x)) NA_real_ else as.numeric(x)
+  }
+  spot <- num1(sf[["spot"]])
+  hires <- num1(sf[["hires"]])
+  lowres <- num1(sf[["lowres"]])
+  same_num <- function(a, b) is.finite(a) && is.finite(b) &&
+    isTRUE(all.equal(a, b, tolerance = 1e-3))
+  reason <- NULL
+  if (is.na(spot) || spot <= 0) {
+    reason <- "missing"
+  } else if (same_num(spot, hires) || same_num(spot, lowres)) {
+    reason <- "equals_scale_factor"
+  } else if (spot < 1) {
+    reason <- "too_small"
+  }
+  if (is.null(reason)) return(NULL)
+
+  expected <- NA_real_
+  dims <- tryCatch(as.numeric(dim(img)), error = function(e) NA_real_)
+  max_dim <- if (length(dims) >= 2L && all(is.finite(dims[1:2]))) max(dims[1:2]) else NA_real_
+
+  # Geometry-based estimate: Visium spots are 55 um across on a 100 um
+  # centre-to-centre grid, so spot_diameter_fullres ~= 0.55 * spacing.
+  # Only used for reasonably sized images (the distance matrix grows O(n^2)).
+  co <- tryCatch(SeuratObject::GetTissueCoordinates(img, scale = "lowres"),
+                 error = function(e) NULL)
+  xy <- spatial_coords_xy(co)
+  if (!is.null(xy) && nrow(xy) >= 3L && nrow(xy) <= 20000L &&
+      is.finite(lowres) && lowres > 0) {
+    d <- tryCatch(as.matrix(stats::dist(xy)), error = function(e) NULL)
+    if (!is.null(d)) {
+      diag(d) <- Inf
+      nn <- suppressWarnings(apply(d, 1, min, na.rm = TRUE))
+      nn <- nn[is.finite(nn) & nn > 0]
+      if (length(nn)) {
+        expected <- 0.55 * stats::median(nn) / lowres
+      }
+    }
+  }
+  # Fallbacks: the legacy spot.radius slot, then the fiducial diameter.
+  if (!is.finite(expected)) {
+    sr <- tryCatch(num1(methods::slot(img, "spot.radius")), error = function(e) NA_real_)
+    if (is.finite(sr) && sr > 0 && is.finite(max_dim) && is.finite(lowres) && lowres > 0) {
+      expected <- sr * max_dim / lowres
+    }
+  }
+  if (!is.finite(expected)) {
+    fid <- num1(sf[["fiducial"]])
+    if (is.finite(fid) && fid > 1) expected <- fid
+  }
+  ratio <- if (is.finite(expected) && is.finite(spot) && spot > 0) expected / spot else NA_real_
+  list(reason = reason, current = spot, expected = expected, ratio = ratio)
+}
+
+# Everything the UI and the dispatcher need to know about one image.
+spatial_image_info <- function(obj, image) {
+  img <- tryCatch(obj[[image]], error = function(e) NULL)
+  if (is.null(img)) return(NULL)
+  kind <- spatial_image_kind(img)
+  boundaries <- tryCatch(as.character(SeuratObject::Boundaries(img)),
+                         error = function(e) character(0))
+  db <- tryCatch(as.character(SeuratObject::DefaultBoundary(img)),
+                 error = function(e) character(0))
+  n_coords <- tryCatch({
+    if (identical(kind, "fov")) {
+      # GetTissueCoordinates() follows DefaultBoundary for FOV images, which
+      # returns polygon vertices for a segmentation boundary; ask for centroids.
+      nrow(SeuratObject::GetTissueCoordinates(img, which = "centroids"))
+    } else {
+      nrow(SeuratObject::GetTissueCoordinates(img))
+    }
+  }, error = function(e) NA_integer_)
+  img_dim <- tryCatch(as.numeric(dim(img)), error = function(e) c(NA_real_, NA_real_))
+  assay <- tryCatch({
+    v <- methods::slot(img, "assay")
+    if (length(v)) as.character(v)[1] else NA_character_
+  }, error = function(e) NA_character_)
+  # Molecule overlay is only available for true FOV images that store a
+  # molecules layer (Xenium, MERSCOPE, ...). VisiumV2 inherits from FOV, so the
+  # kind check matters.
+  molecules <- if (identical(kind, "fov")) {
+    tryCatch(SeuratObject::Molecules(img), error = function(e) character(0))
+  } else character(0)
+  molecule_features <- if (identical(kind, "fov") && length(molecules) > 0) {
+    tryCatch(as.character(SeuratObject::Features(img, set = NA)),
+             error = function(e) character(0))
+  } else character(0)
+  spot_fix <- spatial_spot_fix_info(img)
+  list(
+    name = image,
+    class = class(img),
+    kind = kind,
+    assay = assay,
+    n_coords = as.integer(n_coords),
+    img_dim = img_dim,
+    scales = spatial_scale_options(img),
+    boundaries = boundaries,
+    default_boundary = if (length(db)) db[1] else NA_character_,
+    has_segmentations = inherits(img, "VisiumV2") && "segmentations" %in% boundaries,
+    orientation = tryCatch({
+      v <- methods::slot(img, "coords_x_orientation")
+      if (length(v)) as.character(v)[1] else NA_character_
+    }, error = function(e) NA_character_),
+    molecules = molecules,
+    molecule_features = molecule_features,
+    has_molecules = identical(kind, "fov") && length(molecules) > 0 &&
+      length(molecule_features) > 0,
+    spot_issue = if (is.null(spot_fix)) NULL else spot_fix$reason,
+    spot_current = if (is.null(spot_fix)) NA_real_ else spot_fix$current,
+    spot_expected = if (is.null(spot_fix)) NA_real_ else spot_fix$expected,
+    spot_fix_ratio = if (is.null(spot_fix)) NA_real_ else spot_fix$ratio
+  )
+}
+
+# Split a free-text gene / molecule list (whitespace, comma or semicolon
+# separated) and match it case-insensitively against a feature library. Returns
+# the matched names in library spelling plus the tokens that were not found.
+spatial_match_names <- function(text, library) {
+  library <- as.character(library)
+  tokens <- if (is.null(text)) character(0) else {
+    trimws(unlist(strsplit(as.character(text), split = "[[:space:],;]+")))
+  }
+  tokens <- tokens[nzchar(tokens)]
+  if (!length(tokens)) return(list(valid = character(0), missing = character(0)))
+  if (!length(library)) return(list(valid = character(0), missing = unique(tokens)))
+  idx <- match(tolower(tokens), tolower(library))
+  list(valid = unique(library[idx[!is.na(idx)]]),
+       missing = unique(tokens[is.na(idx)]))
+}
+
+# Pick the image scale whose scaled coordinates match the stored tissue image.
+# A Visium HD object loaded with image.name = "tissue_hires_image.png" stores a
+# 6000 x 4456 image; using image.scale = "lowres" shrinks the spots into a
+# corner of the image. The stored image does not record which scale was used,
+# so compare each candidate's scaled coordinate extent with dim(img)
+# (c(nrow, ncol): x runs along columns, y along rows).
+spatial_guess_scale <- function(obj, info) {
+  scales <- info$scales
+  if (!length(scales)) return(NA_character_)
+  if (length(scales) == 1L) return(scales[1])
+  img_dim <- info$img_dim
+  if (length(img_dim) == 2L && all(is.finite(img_dim)) && all(img_dim > 0)) {
+    img <- tryCatch(obj[[info$name]], error = function(e) NULL)
+    if (!is.null(img)) {
+      scores <- vapply(scales, function(sc) {
+        co <- tryCatch(SeuratObject::GetTissueCoordinates(img, scale = sc),
+                       error = function(e) NULL)
+        xy <- spatial_coords_xy(co)
+        if (is.null(xy) || !nrow(xy)) return(NA_real_)
+        max(max(xy[, 1], na.rm = TRUE) / img_dim[2],
+            max(xy[, 2], na.rm = TRUE) / img_dim[1])
+      }, numeric(1))
+      scores <- scores[is.finite(scores)]
+      if (length(scores)) {
+        fits <- scores[scores > 0 & scores <= 1.05]
+        if (length(fits)) return(names(fits)[which.max(fits)])
+        return(names(scores)[which.min(abs(scores - 1))])
+      }
+    }
+  }
+  if ("lowres" %in% scales) "lowres" else scales[1]
+}
+
+# 0-safe numeric helpers for the spatial options: num_or() treats <= 0 as
+# missing, but image.alpha = 0 (hide the tissue image) and border.size = 0 are
+# meaningful values.
+spatial_clamp01 <- function(x, default = 1) {
+  if (is.null(x) || length(x) != 1L || !is.numeric(x) || is.na(x) || !is.finite(x)) return(default)
+  min(max(x, 0), 1)
+}
+spatial_num <- function(x, default) {
+  if (is.null(x) || length(x) != 1L || !is.numeric(x) || is.na(x) || !is.finite(x)) return(default)
+  x
+}
+
+# Build a temporary metadata column for highlighting selected cluster groups:
+# selected groups keep their own colours and every other cell/spot becomes
+# "Other" (light grey). Works for both SpatialDimPlot and ImageDimPlot, avoids
+# Seurat's SpatialDimPlot cells.highlight + group.by bug and its single-colour
+# limit for several highlighted groups. The object passed in is a local copy
+# in the dispatcher; the stored Seurat object is never modified.
+spatial_highlight_prepare <- function(cds, info, opts) {
+  hl <- if (is.null(opts$highlight_groups)) character(0) else as.character(opts$highlight_groups)
+  hl <- hl[!is.na(hl) & nzchar(hl)]
+  if (!length(hl)) return(NULL)
+  group_col <- opts$group
+  if (is.null(group_col) || length(group_col) != 1L || is.na(group_col) || !nzchar(group_col)) {
+    group_col <- "ident"
+  }
+  vals <- if (identical(group_col, "ident")) {
+    as.character(SeuratObject::Idents(cds))
+  } else if (group_col %in% colnames(cds@meta.data)) {
+    as.character(cds@meta.data[[group_col]])
+  } else {
+    return(NULL)
+  }
+  if (length(vals) != ncol(cds)) return(NULL)
+  names(vals) <- colnames(cds)
+
+  # Cells that this image can actually draw (plus an optional FOV cell filter).
+  universe <- colnames(cds)
+  img <- tryCatch(cds[[info$name]], error = function(e) NULL)
+  if (!is.null(img)) {
+    co <- tryCatch({
+      if (identical(info$kind, "fov")) {
+        SeuratObject::GetTissueCoordinates(img, which = "centroids")
+      } else {
+        SeuratObject::GetTissueCoordinates(img)
+      }
+    }, error = function(e) NULL)
+    if (!is.null(co)) {
+      cell_ids <- if ("cell" %in% colnames(co)) as.character(co$cell) else rownames(co)
+      if (length(cell_ids)) universe <- intersect(universe, cell_ids)
+    }
+  }
+  if (!is.null(opts$cells) && length(opts$cells)) {
+    universe <- intersect(universe, as.character(opts$cells))
+  }
+  if (!length(universe)) return(NULL)
+
+  vals_u <- vals[universe]
+  pal <- opts$highlight_palette
+  lv_all <- if (!is.null(pal) && length(pal)) names(pal) else unique(vals_u[!is.na(vals_u)])
+  if (!length(lv_all)) lv_all <- unique(vals_u[!is.na(vals_u)])
+  # Only highlight groups that are actually present on this image / cell filter
+  hl_present <- lv_all[lv_all %in% hl & lv_all %in% unique(vals_u)]
+  if (!length(hl_present)) return(NULL)
+  cols_hl <- rep("red", length(hl_present))
+  if (!is.null(pal) && length(pal) && all(hl_present %in% names(pal))) {
+    cols_hl <- unname(pal[hl_present])
+  }
+  keep <- ifelse(!is.na(vals_u) & vals_u %in% hl_present, vals_u, "Other")
+  has_other <- any(!(keep %in% hl_present))
+  levels_new <- c(hl_present, if (has_other) "Other")
+  default_val <- if (has_other) "Other" else hl_present[1]
+  vals_new <- rep(default_val, length(vals))
+  names(vals_new) <- names(vals)
+  vals_new[universe] <- keep
+  tmp_col <- ".se_spatial_highlight"
+  while (tmp_col %in% colnames(cds@meta.data)) tmp_col <- paste0(tmp_col, "_")
+  cds@meta.data[[tmp_col]] <- factor(vals_new, levels = levels_new)
+  cols_new <- c(cols_hl, if (has_other) "grey80")
+  list(cds = cds, group_col = tmp_col, cols = cols_new)
+}
+
+spatial_set_fill_label <- function(p, label) {
+  tryCatch({
+    if (inherits(p, "patchwork")) p & ggplot2::labs(fill = label) else p + ggplot2::labs(fill = label)
+  }, error = function(e) p)
+}
+
+# Draw one spatial plot. `opts` is a plain list built by the server:
+#   crop, alpha, pt_size, size, stroke, image_alpha, label, label_size, repel,
+#   plot_segmentations, dark_background, axes, coord_fixed, flip_xy, boundary,
+#   border_color, border_size, image_scale, cols, features, group, slot,
+#   min_cutoff, max_cutoff.
+# Expression plots read from DefaultAssay(), so for feature mode the assay that
+# belongs to the image is set on a local copy of the object first.
+spatial_plot_dispatch <- function(obj, info, mode = c("cluster", "feature"), opts = list(), assay = NULL) {
+  mode <- match.arg(mode)
+  if (is.null(info)) stop("No spatial image is selected.")
+  cds <- obj
+  if (identical(mode, "feature")) {
+    if (is.null(assay) || length(assay) != 1L || is.na(assay) || !nzchar(assay)) assay <- info$assay
+    if (!is.null(assay) && length(assay) == 1L && !is.na(assay) && nzchar(assay) &&
+        assay %in% SeuratObject::Assays(cds)) {
+      if (!identical(SeuratObject::DefaultAssay(cds), assay)) {
+        SeuratObject::DefaultAssay(cds) <- assay
+      }
+    }
+  }
+
+  # Highlight clusters: rebuild the grouping on a local copy so selected
+  # groups keep their own colours and every other cell/spot becomes light
+  # grey ("Other"); the stored object is never modified.
+  hl <- NULL
+  if (identical(mode, "cluster") && !isTRUE(opts$group_off)) {
+    hl <- spatial_highlight_prepare(cds, info, opts)
+    if (!is.null(hl)) cds <- hl$cds
+  }
+
+  if (identical(info$kind, "fov")) {
+    fml <- if (identical(mode, "cluster")) {
+      names(formals(Seurat::ImageDimPlot))
+    } else {
+      names(formals(Seurat::ImageFeaturePlot))
+    }
+    args <- list(object = cds)
+    if (identical(mode, "cluster")) {
+      args$group.by <- if (!is.null(hl)) hl$group_col else opts$group
+      args$size <- num_or(opts$size, 0.5)
+    } else {
+      args$features <- opts$features
+      args$size <- num_or(opts$size, 0.5)
+    }
+    args$fov <- info$name
+    args$alpha <- spatial_clamp01(opts$alpha, 1)
+    args$crop <- isTRUE(opts$crop)
+    args$dark.background <- isTRUE(opts$dark_background)
+    args$axes <- isTRUE(opts$axes)
+    args$coord.fixed <- isTRUE(opts$coord_fixed)
+
+    # Boundary layers: one name or several; the sentinel "__default__" means
+    # "use the image's DefaultBoundary".
+    boundaries <- opts$boundary
+    boundaries <- if (is.null(boundaries)) character(0) else as.character(boundaries)
+    boundaries <- boundaries[!is.na(boundaries) & nzchar(boundaries)]
+    use_default <- !length(boundaries) || "__default__" %in% boundaries
+    if (!use_default && "boundaries" %in% fml) {
+      args$boundaries <- boundaries
+    }
+    eff_boundary <- if (use_default) info$default_boundary else boundaries
+    eff_boundary <- eff_boundary[!is.na(eff_boundary) & nzchar(eff_boundary)]
+    if (length(eff_boundary) && any(eff_boundary != "centroids")) {
+      # Border controls only apply to polygon boundaries; centroids are drawn
+      # without borders by default.
+      args$border.color <- if (!is.null(opts$border_color) && nzchar(opts$border_color)) opts$border_color else "white"
+      args$border.size <- max(spatial_num(opts$border_size, 0.3), 0)
+    }
+    if ("overlap" %in% fml) {
+      overlap_arg <- isTRUE(opts$overlap)
+      if (identical(mode, "feature") && isTRUE(opts$blend)) overlap_arg <- TRUE
+      args$overlap <- overlap_arg
+    }
+    if (!is.null(opts$flip_xy) && !identical(opts$flip_xy, "default") &&
+        "flip_xy" %in% fml) {
+      args$flip_xy <- identical(opts$flip_xy, "true") || isTRUE(opts$flip_xy)
+    }
+    if (!is.null(opts$cells) && length(opts$cells) && "cells" %in% fml) {
+      cells <- as.character(opts$cells)
+      cells <- cells[!is.na(cells) & nzchar(cells)]
+      if (length(cells)) args$cells <- cells
+    }
+
+    if (identical(mode, "cluster")) {
+      # Molecule overlay (ImageDimPlot only; ImageFeaturePlot has no mols.alpha)
+      mols <- if (is.null(opts$molecules)) character(0) else as.character(opts$molecules)
+      mols <- mols[!is.na(mols) & nzchar(mols)]
+      if (length(mols) && "molecules" %in% fml) {
+        args$molecules <- mols
+        if ("nmols" %in% fml) args$nmols <- max(1, round(spatial_num(opts$nmols, 1000)))
+        if ("mols.size" %in% fml) args$mols.size <- max(0.001, spatial_num(opts$mols_size, 0.1))
+        if ("mols.alpha" %in% fml) args$mols.alpha <- spatial_clamp01(opts$mols_alpha, 1)
+        if (!is.null(opts$mols_cols) && length(opts$mols_cols) == length(mols)) {
+          args$mols.cols <- unname(opts$mols_cols)
+        }
+        if (isTRUE(opts$group_off)) {
+          args$group.by <- NA
+        }
+      }
+      if (!is.null(hl)) {
+        args$cols <- hl$cols
+      } else if (!isTRUE(opts$group_off) && !is.null(opts$cols)) {
+        args$cols <- opts$cols
+      }
+      p <- do.call(Seurat::ImageDimPlot, args)
+    } else {
+      if (!is.null(opts$cols)) args$cols <- opts$cols
+      if (!is.null(opts$min_cutoff) && !is.na(opts$min_cutoff)) args$min.cutoff <- opts$min_cutoff
+      if (!is.null(opts$max_cutoff) && !is.na(opts$max_cutoff)) args$max.cutoff <- opts$max_cutoff
+      if (isTRUE(opts$blend) && "blend" %in% fml) {
+        args$blend <- TRUE
+        if ("blend.threshold" %in% fml) {
+          args$blend.threshold <- spatial_clamp01(opts$blend_threshold, 0.5)
+        }
+      }
+      p <- do.call(Seurat::ImageFeaturePlot, args)
+    }
+  } else if (identical(info$kind, "spatial")) {
+    args <- list(object = cds, images = info$name)
+    args$crop <- isTRUE(opts$crop)
+    pt_factor <- num_or(opts$pt_size, 1.6)
+    # Legacy VisiumV1 objects can store the hires/lowres scale factor in
+    # scale.factors$spot, making Radius() ~600x too small. Apply a display-only
+    # correction to pt.size.factor using the geometry-derived spot diameter
+    # (the object itself is never modified).
+    if (!is.null(info$spot_fix_ratio) && length(info$spot_fix_ratio) == 1L &&
+        is.finite(info$spot_fix_ratio) && info$spot_fix_ratio > 0) {
+      pt_factor <- pt_factor * info$spot_fix_ratio
+    }
+    args$pt.size.factor <- pt_factor
+    args$alpha <- spatial_clamp01(opts$alpha, 1)
+    args$image.alpha <- spatial_clamp01(opts$image_alpha, 1)
+    args$shape <- 21
+    args$stroke <- if (is.null(opts$stroke)) 0 else num_or(opts$stroke, 0)
+    args$plot_segmentations <- isTRUE(opts$plot_segmentations) && isTRUE(info$has_segmentations)
+    if (!is.null(opts$image_scale) && length(info$scales) && opts$image_scale %in% info$scales) {
+      args$image.scale <- opts$image_scale
+    }
+    if (identical(mode, "cluster")) {
+      args$group.by <- if (!is.null(hl)) hl$group_col else opts$group
+      args$label <- isTRUE(opts$label)
+      args$label.size <- num_or(opts$label_size, 5)
+      args$repel <- isTRUE(opts$repel)
+      if (!is.null(hl)) {
+        args$cols <- hl$cols
+      } else if (!is.null(opts$cols)) {
+        args$cols <- opts$cols
+      }
+      p <- do.call(Seurat::SpatialDimPlot, args)
+    } else {
+      args$features <- opts$features
+      # SpatialFeaturePlot alpha is a min/max ramp: low-expression spots use
+      # the first value, the highest-expression spots stay opaque.
+      args$alpha <- c(spatial_clamp01(opts$alpha, 1), 1)
+      if (!is.null(opts$slot) && length(opts$slot) == 1L && !is.na(opts$slot) && nzchar(opts$slot)) {
+        args$slot <- opts$slot
+      }
+      if (!is.null(opts$min_cutoff) && !is.na(opts$min_cutoff)) args$min.cutoff <- opts$min_cutoff
+      if (!is.null(opts$max_cutoff) && !is.na(opts$max_cutoff)) args$max.cutoff <- opts$max_cutoff
+      p <- do.call(Seurat::SpatialFeaturePlot, args)
+    }
+  } else {
+    stop("Unsupported image class: ", paste(info$class, collapse = "/"),
+         ". This viewer supports Visium, Visium HD, Slide-seq and FOV-based imaging objects.")
+  }
+  if (!is.null(hl)) p <- spatial_set_fill_label(p, "Highlighted clusters")
+  p
+}
+
+# Turn Seurat's error messages into "what happened + what to do next".
+spatial_error_message <- function(e, info, mode = "cluster", assay = NULL, slot = NULL) {
+  msg <- conditionMessage(e)
+  hint_assay <- if (!is.null(info$assay) && length(info$assay) == 1L &&
+                     !is.na(info$assay) && nzchar(info$assay)) info$assay else NULL
+  if (grepl("None of the cells requested found in this assay", msg, fixed = TRUE)) {
+    return(paste0(
+      "The selected assay does not contain the cells of image '", info$name, "'.",
+      if (!is.null(hint_assay)) paste0(" Choose the assay the image belongs to (", hint_assay, ") in the Assay selector.") else " Choose the assay the image belongs to.",
+      " (", msg, ")"))
+  }
+  if (grepl("layer .* is not found", msg)) {
+    return(paste0(
+      "The selected assay has no '", if (!is.null(slot) && !is.na(slot)) slot else "data",
+      "' layer. Pick an existing Slot (the selector lists the layers the assay actually has) or normalize the data first. (", msg, ")"))
+  }
+  if (grepl("None of the requested variables were found", msg, fixed = TRUE)) {
+    return(paste0("None of the entered genes were found in the selected assay. Check the gene names in Search Features or switch the assay. (", msg, ")"))
+  }
+  if (grepl("UpdateSeuratObject", msg, fixed = TRUE)) {
+    return(paste0("This VisiumV2 image uses an old coordinate orientation. Re-save the object after UpdateSeuratObject(), or reload it from the Space Ranger output. (", msg, ")"))
+  }
+  if (grepl("scale factor", msg, ignore.case = TRUE)) {
+    return(paste0("The chosen image scale is not available for this image. Pick another scale or reload the object. (", msg, ")"))
+  }
+  if (grepl("Could not find any spatial image", msg, fixed = TRUE)) {
+    return(paste0("No spatial image was found in this object. (", msg, ")"))
+  }
+  if (grepl("Blended feature plots only works with two features", msg, fixed = TRUE)) {
+    return(paste0("Blending needs exactly two genes. Add or remove genes, or turn off Blend. (", msg, ")"))
+  }
+  if (grepl("The following features have no value", msg, fixed = TRUE)) {
+    return(paste0("Blend cannot be drawn: one of the two features has no value in the displayed cells. Check the gene, assay or slot. (", msg, ")"))
+  }
+  if (grepl("require overlapped segmentations", msg, fixed = TRUE)) {
+    return(paste0("Feature plots need overlapped boundaries when several boundary layers are selected. Tick 'Overlay multiple boundaries into one plot' or select one boundary. (", msg, ")"))
+  }
+  if (grepl("None of the requested features found", msg, fixed = TRUE) ||
+      grepl("The following vars were not found", msg, fixed = TRUE) ||
+      grepl("Unable to find any of the provided vars", msg, fixed = TRUE)) {
+    return(paste0("None of the requested molecules were found in this image's molecule layer. Check the names in the Molecules box. (", msg, ")"))
+  }
+  if (grepl("No molecules present in this FOV", msg, fixed = TRUE)) {
+    return(paste0("This image has no molecule coordinates to overlay. Molecule overlays are only available on FOV images loaded with molecule positions. (", msg, ")"))
+  }
+  if (grepl("replacement has 1 row, data has 0", msg, fixed = TRUE)) {
+    return(paste0("No cells match the selected cell groups (or the selection is empty). Pick other groups or clear the selection. (", msg, ")"))
+  }
+  paste0("Spatial plot failed: ", msg)
+}
+
+# Placeholder ggplot carrying an error message inside the plot area.
+spatial_error_plot <- function(message) {
+  wrapped <- paste(strwrap(message, width = 70), collapse = "\n")
+  ggplot2::ggplot() +
+    ggplot2::annotate("text", x = 0, y = 0, label = wrapped, color = "darkgrey",
+                      size = 4.5, lineheight = 1.2) +
+    ggplot2::theme_bw() +
+    ggplot2::geom_blank() +
+    ggplot2::theme(axis.title = ggplot2::element_blank(),
+                   axis.text = ggplot2::element_blank(),
+                   axis.ticks = ggplot2::element_blank())
+}
+
+spatial_hide_legend <- function(p) {
+  th <- ggplot2::theme(legend.position = "none")
+  if (inherits(p, "patchwork")) p & th else p + th
+}
+
+############################## Spatially Variable Features (DEGs page)
+
+# Optional packages needed by one FindSpatiallyVariableFeatures selection
+# method. The app never installs them; the UI disables / explains a method
+# whose packages are missing.
+spatial_svf_dependencies <- function(method = c("moransi", "markvariogram")) {
+  method <- match.arg(method)
+  if (identical(method, "moransi")) {
+    has_rf <- requireNamespace("Rfast2", quietly = TRUE)
+    has_ape <- requireNamespace("ape", quietly = TRUE)
+    ok <- has_rf || has_ape
+    return(list(
+      ok = ok,
+      missing = if (ok) character(0) else c("Rfast2", "ape"),
+      message = if (ok) {
+        paste0("Moran's I will use ", if (has_rf) "Rfast2" else "ape", ".")
+      } else {
+        "Moran's I requires either Rfast2 (faster) or ape. Install one with install.packages('Rfast2') or install.packages('ape')."
+      }
+    ))
+  }
+  has_exp <- requireNamespace("spatstat.explore", quietly = TRUE)
+  has_geom <- requireNamespace("spatstat.geom", quietly = TRUE)
+  ok <- has_exp && has_geom
+  list(
+    ok = ok,
+    missing = c(if (!has_exp) "spatstat.explore", if (!has_geom) "spatstat.geom"),
+    message = if (ok) {
+      "Mark variogram is available (spatstat.explore / spatstat.geom)."
+    } else {
+      "Mark variogram requires spatstat.explore and spatstat.geom."
+    }
+  )
+}
+
+# Cell coordinates for FindSpatiallyVariableFeatures, as an x/y data.frame
+# whose row names are the cell names. FOV images always use the centroid
+# boundary: GetTissueCoordinates() may default to segmentation vertices, which
+# have several rows per cell and are rejected by Seurat.
+spatial_svf_coords <- function(obj, info) {
+  if (is.null(obj) || is.null(info) || is.null(info$name)) {
+    return(list(error = "No spatial image is selected."))
+  }
+  img <- tryCatch(obj[[info$name]], error = function(e) NULL)
+  if (is.null(img)) {
+    return(list(error = paste0("The image '", info$name, "' was not found in the object.")))
+  }
+  co <- if (identical(info$kind, "fov")) {
+    tryCatch(SeuratObject::GetTissueCoordinates(img, which = "centroids"),
+             error = function(e) NULL)
+  } else {
+    tryCatch(SeuratObject::GetTissueCoordinates(img), error = function(e) NULL)
+  }
+  if (is.null(co) || !is.data.frame(co) || !nrow(co)) {
+    return(list(error = paste0(
+      "Could not read cell coordinates for image '", info$name, "'.",
+      if (identical(info$kind, "fov")) " FOV images need a 'centroids' boundary." else "")))
+  }
+  cells <- if ("cell" %in% colnames(co)) as.character(co$cell) else rownames(co)
+  if (is.null(cells) || length(cells) != nrow(co)) {
+    return(list(error = "The image coordinates do not contain one cell name per row."))
+  }
+  if (all(c("x", "y") %in% colnames(co))) {
+    xy <- cbind(as.numeric(co$x), as.numeric(co$y))
+  } else if (all(c("imagecol", "imagerow") %in% colnames(co))) {
+    xy <- cbind(as.numeric(co$imagecol), as.numeric(co$imagerow))
+  } else if (ncol(co) >= 2L) {
+    xy <- cbind(as.numeric(co[[1]]), as.numeric(co[[2]]))
+  } else {
+    return(list(error = "The image coordinates are not in the expected x/y format."))
+  }
+  good <- is.finite(xy[, 1]) & is.finite(xy[, 2]) & !is.na(cells) & nzchar(cells)
+  cells <- cells[good]
+  xy <- xy[good, , drop = FALSE]
+  if (!length(cells)) {
+    return(list(error = "No finite cell coordinates were found for this image."))
+  }
+  if (anyDuplicated(cells)) {
+    return(list(error = paste0(
+      "Spatial coordinates contain more than one row for some cells. ",
+      "For FOV images the analysis uses centroids; choose an image whose ",
+      "centroids boundary exists (for example 'fov' instead of 'zoom').")))
+  }
+  coords <- data.frame(x = xy[, 1], y = xy[, 2], row.names = cells,
+                       check.names = FALSE)
+  list(error = NULL, coords = coords, cells = cells, n_cells = length(cells))
+}
+
+# Resolve the features to test from the selected source: the assay's
+# VariableFeatures (first top_n), a free-text custom list, or every feature of
+# the layer (capped by max_features to avoid an accidental huge dense matrix).
+spatial_svf_features <- function(obj, assay, layer,
+                                 source = c("variable", "custom", "all"),
+                                 top_n = 100, custom_text = NULL,
+                                 max_features = 2000L) {
+  source <- match.arg(source)
+  a <- tryCatch(obj[[assay]], error = function(e) NULL)
+  if (is.null(a)) return(list(error = paste0("Assay '", assay, "' was not found.")))
+  layer_features <- tryCatch(SeuratObject::Features(a, layer = layer),
+                             error = function(e) character(0))
+  layer_features <- as.character(layer_features)
+  if (!length(layer_features)) {
+    return(list(error = paste0("Layer '", layer, "' of assay '", assay,
+                               "' has no features or is empty.")))
+  }
+  missing <- character(0)
+  note <- NULL
+  if (identical(source, "variable")) {
+    vf <- tryCatch(SeuratObject::VariableFeatures(a), error = function(e) character(0))
+    vf <- as.character(vf)
+    vf <- vf[!is.na(vf) & nzchar(vf)]
+    n_vf <- length(vf)
+    vf <- vf[vf %in% layer_features]
+    if (!length(vf)) {
+      return(list(error = paste0(
+        "Assay '", assay, "' has no VariableFeatures in layer '", layer,
+        "'. Compute variable features first or choose 'Custom features'.")))
+    }
+    n <- suppressWarnings(as.integer(top_n))
+    if (length(n) != 1L || is.na(n) || n < 1L) n <- 100L
+    features <- utils::head(vf, n)
+    if (length(vf) < n_vf) {
+      note <- c(note, paste0(n_vf - length(vf), " VariableFeatures are not present in layer '",
+                             layer, "' and were skipped."))
+    }
+    if (length(vf) > length(features)) {
+      note <- c(note, paste0("Using the first ", length(features), " of ",
+                             length(vf), " available variable features."))
+    }
+  } else if (identical(source, "custom")) {
+    m <- spatial_match_names(custom_text, layer_features)
+    features <- m$valid
+    missing <- m$missing
+    if (!length(features)) {
+      return(list(error = if (!is.null(custom_text) && nzchar(trimws(as.character(custom_text))))
+        paste0("None of the entered features were found in layer '", layer,
+               "' of assay '", assay, "'.")
+        else "Enter at least one feature name, or choose 'Variable features'."))
+    }
+  } else {
+    features <- layer_features
+  }
+  if (length(features) > max_features) {
+    return(list(error = paste0(
+      "The selected features include ", length(features), " features, above the ",
+      max_features, "-feature safety limit. Reduce the number (use Variable features ",
+      "or Custom features) or choose a smaller image.")))
+  }
+  list(error = NULL, features = features, missing = missing, note = note,
+       n_layer = length(layer_features))
+}
+
+# Memory / runtime order-of-magnitude estimate for the UI. `n_eff` is the
+# number of points used for the distance matrix: cells, or the grid bins when
+# x.cuts and y.cuts are both set.
+spatial_svf_estimate <- function(n_cells, n_features,
+                                 method = c("moransi", "markvariogram"),
+                                 x.cuts = NULL, y.cuts = NULL) {
+  method <- match.arg(method)
+  n_cells <- suppressWarnings(as.numeric(n_cells))
+  n_features <- suppressWarnings(as.numeric(n_features))
+  if (length(n_cells) != 1L || is.na(n_cells) || n_cells < 1) n_cells <- 0
+  if (length(n_features) != 1L || is.na(n_features) || n_features < 0) n_features <- 0
+  binned <- !is.null(x.cuts) && !is.null(y.cuts)
+  n_eff <- n_cells
+  if (binned) {
+    xc <- suppressWarnings(as.numeric(x.cuts))
+    yc <- suppressWarnings(as.numeric(y.cuts))
+    if (length(xc) == 1L && is.finite(xc) && length(yc) == 1L && is.finite(yc) &&
+        xc >= 2 && yc >= 2) {
+      n_eff <- min(n_cells, xc * yc)
+    }
+  }
+  list(
+    binned = binned,
+    n_eff = n_eff,
+    mem_dist_gb = 8 * n_eff^2 / 1024^3,
+    mem_expr_gb = 8 * n_cells * n_features / 1024^3,
+    # Mark variogram timing observed on the demo objects: ~2e-7 s per cell
+    # pair per feature (2000 cells: 0.72 s; 5000 cells: 5.2 s; 3232 cells: ~2 s).
+    time_mark_s = if (identical(method, "markvariogram")) 2e-7 * n_eff^2 * n_features else NA_real_
+  )
+}
+
+# Work on a local copy of the assay and remove results / caches from earlier
+# runs. markvariogram caches raw variograms in Misc(assay)$markvariogram and
+# skips cached features on the next call, which both fails with "features are
+# not found" when every requested feature is cached and mixes old features
+# into new rankings. The loaded Seurat object is never modified.
+spatial_svf_clear_cache <- function(assay_obj) {
+  misc <- tryCatch(assay_obj@misc, error = function(e) NULL)
+  if (is.list(misc) && !is.null(misc$markvariogram)) {
+    misc$markvariogram <- NULL
+    try(assay_obj@misc <- misc, silent = TRUE)
+  }
+  cols <- tryCatch(colnames(assay_obj[[]]), error = function(e) character(0))
+  drop <- grep("^(r\\.metric\\.|markvariogram\\.spatially\\.variable|MoransI_|moransi\\.spatially\\.variable)",
+               cols, value = TRUE)
+  for (cl in drop) {
+    tryCatch({ assay_obj[[cl]] <- NULL }, error = function(e) NULL)
+  }
+  still <- tryCatch(intersect(drop, colnames(assay_obj[[]])),
+                    error = function(e) character(0))
+  if (length(still)) {
+    slots <- tryCatch(slotNames(assay_obj), error = function(e) character(0))
+    if ("meta.features" %in% slots) {
+      md <- assay_obj@meta.features
+      if (is.data.frame(md)) assay_obj@meta.features <- md[, setdiff(colnames(md), still), drop = FALSE]
+    }
+    if ("meta.data" %in% slots) {
+      md <- assay_obj@meta.data
+      if (is.data.frame(md)) assay_obj@meta.data <- md[, setdiff(colnames(md), still), drop = FALSE]
+    }
+  }
+  assay_obj
+}
+
+# Translate Seurat errors into actionable messages.
+spatial_svf_error_message <- function(e) {
+  msg <- conditionMessage(e)
+  if (grepl("features are not found", msg, fixed = TRUE)) {
+    return("None of the requested features could be read from the selected layer. Check the feature names and the assay/layer.")
+  }
+  if (grepl("At least some of the row names in 'spatial.location' do not match cells", msg, fixed = TRUE)) {
+    return("Some image cells are not present in the selected assay/layer. Choose the assay that the image belongs to, or choose another image/layer.")
+  }
+  if (grepl("requires either Rfast2 or ape", msg, fixed = TRUE)) {
+    return("Moran's I requires the Rfast2 or ape package. Install one and try again.")
+  }
+  if (grepl("RunMarkVario", msg, fixed = TRUE) || grepl("spatstat", msg, fixed = TRUE)) {
+    return("Mark variogram requires the spatstat.explore and spatstat.geom packages. Install them and try again.")
+  }
+  if (grepl("Spatial coordinates must contain exactly one row per cell", msg, fixed = TRUE)) {
+    return("Spatial coordinates contain multiple rows per cell (for example FOV segmentation vertices). Use an image with a centroids boundary.")
+  }
+  if (grepl("Fewer than two cells", msg, fixed = TRUE)) {
+    return("At least two cells with both coordinates and expression values are needed.")
+  }
+  if (grepl("None of the requested features vary", msg, fixed = TRUE)) {
+    return("None of the selected features vary across the image cells in this layer. Try a different layer or features.")
+  }
+  if (grepl("Layer .* is empty", msg, ignore.case = TRUE)) {
+    return("The selected layer is empty. Choose another layer of this assay.")
+  }
+  if (grepl("No image is associated with assay", msg, fixed = TRUE)) {
+    return("No image is associated with the selected assay. Choose the assay paired with the image.")
+  }
+  paste0("Could not compute spatially variable features: ", msg)
+}
+
+# Run FindSpatiallyVariableFeatures on a local copy of one assay. Returns
+# list(error = NULL, table = <normalised ranking>, ...) or list(error = "...").
+# Spatial location comes from the image's centroids (FOV) or tissue coordinates
+# (Visium etc.), so the assay does not need to be the one Seurat pairs with the
+# image internally (e.g. SCT on a Visium object).
+spatial_svf_run <- function(obj, image, assay, layer, features,
+                            method = c("moransi", "markvariogram"),
+                            r.metric = 5, x.cuts = NULL, y.cuts = NULL,
+                            nfeatures = 2000,
+                            max_cells_unbinned = 12000L,
+                            max_grid_bins = 10000L,
+                            max_matrix_gb = 2,
+                            verbose = FALSE) {
+  method <- match.arg(method)
+  t0 <- Sys.time()
+  if (is.null(obj)) return(list(error = "No object is loaded."))
+  info <- spatial_image_info(obj, image)
+  if (is.null(info)) {
+    return(list(error = paste0("The image '", image, "' was not found in the object.")))
+  }
+  dep <- spatial_svf_dependencies(method)
+  if (!isTRUE(dep$ok)) return(list(error = dep$message))
+  a <- tryCatch(obj[[assay]], error = function(e) NULL)
+  if (is.null(a)) return(list(error = paste0("Assay '", assay, "' was not found.")))
+  layer_cells <- tryCatch(SeuratObject::Cells(a, layer = layer),
+                          error = function(e) character(0))
+  if (!length(layer_cells)) {
+    return(list(error = paste0("Layer '", layer, "' of assay '", assay,
+                               "' is empty or not available.")))
+  }
+  layer_features <- tryCatch(SeuratObject::Features(a, layer = layer),
+                             error = function(e) character(0))
+  layer_features <- as.character(layer_features)
+  features <- unique(as.character(features))
+  features <- features[!is.na(features) & nzchar(features)]
+  if (!length(features)) return(list(error = "No features were selected."))
+  missing <- setdiff(features, layer_features)
+  features <- features[features %in% layer_features]
+  if (!length(features)) {
+    return(list(error = paste0("None of the requested features were found in layer '",
+                               layer, "' of assay '", assay, "'.")))
+  }
+  if (length(features) > 2000L) {
+    return(list(error = paste0("More than 2,000 features were requested (", length(features),
+                               "). Reduce the feature list before running.")))
+  }
+  co <- spatial_svf_coords(obj, info)
+  if (!is.null(co$error)) return(list(error = co$error))
+  coords <- co$coords
+  common <- intersect(rownames(coords), layer_cells)
+  if (length(common) < 2L) {
+    return(list(error = paste0(
+      "Fewer than two image cells are present in layer '", layer, "' of assay '",
+      assay, "'. Choose the assay the image belongs to, or another layer.")))
+  }
+  coords <- coords[common, , drop = FALSE]
+  n_cells <- length(common)
+
+  binned <- !is.null(x.cuts) && !is.null(y.cuts)
+  n_bins <- NULL
+  xc <- yc <- NULL
+  if (binned) {
+    xc <- suppressWarnings(as.integer(x.cuts))
+    yc <- suppressWarnings(as.integer(y.cuts))
+    if (length(xc) != 1L || is.na(xc) || length(yc) != 1L || is.na(yc) ||
+        xc < 2L || yc < 2L) {
+      return(list(error = "Grid binning needs whole numbers of bins >= 2 for both x and y."))
+    }
+    if (xc * yc > max_grid_bins) {
+      return(list(error = sprintf(
+        "The grid %d x %d has %s bins, above the %s-bin limit. Use a coarser grid (e.g. 50 x 50) or a smaller image.",
+        xc, yc, format(xc * yc, big.mark = ","), format(max_grid_bins, big.mark = ","))))
+    }
+    n_bins <- tryCatch({
+      bx <- cut(coords$x, breaks = xc)
+      by <- cut(coords$y, breaks = yc)
+      length(unique(paste0(bx, "_", by)))
+    }, error = function(e) min(n_cells, xc * yc))
+  } else {
+    if (n_cells > max_cells_unbinned) {
+      if (identical(method, "moransi")) {
+        return(list(error = sprintf(
+          "This image has %s cells. Moran's I builds a cell-by-cell distance matrix (~%.1f GB here). Tick 'Average into a spatial grid' (e.g. 50 x 50), choose a zoom/smaller image, or use markvariogram.",
+          format(n_cells, big.mark = ","), 8 * n_cells^2 / 1024^3)))
+      }
+      return(list(error = sprintf(
+        "This image has %s cells. Un-binned mark variogram is only allowed up to %s cells (about %.1f minutes per feature here). Tick 'Average into a spatial grid' (e.g. 50 x 50) or choose a zoom/smaller image.",
+        format(n_cells, big.mark = ","), format(max_cells_unbinned, big.mark = ","),
+        2e-7 * n_cells^2 / 60)))
+    }
+  }
+  mem_expr_gb <- 8 * n_cells * length(features) / 1024^3
+  if (is.finite(max_matrix_gb) && mem_expr_gb > max_matrix_gb) {
+    return(list(error = sprintf(
+      "The dense expression matrix for %s cells x %s features is about %.2f GB (limit %.1f GB). Reduce the number of features or choose a smaller/zoom image.",
+      format(n_cells, big.mark = ","), format(length(features), big.mark = ","),
+      mem_expr_gb, max_matrix_gb)))
+  }
+  r_metric <- NULL
+  if (identical(method, "markvariogram")) {
+    r_metric <- suppressWarnings(as.numeric(r.metric))
+    if (length(r_metric) != 1L || is.na(r_metric) || !is.finite(r_metric) || r_metric <= 0) {
+      r_metric <- 5
+    }
+  }
+  nfeatures <- suppressWarnings(as.integer(nfeatures))
+  if (length(nfeatures) != 1L || is.na(nfeatures) || nfeatures < 1L) nfeatures <- 2000L
+
+  assay_obj <- spatial_svf_clear_cache(a)
+  warns <- character(0)
+  res <- withCallingHandlers(
+    tryCatch(
+      Seurat::FindSpatiallyVariableFeatures(
+        assay_obj, layer = layer, features = features,
+        spatial.location = coords, selection.method = method,
+        r.metric = if (identical(method, "markvariogram")) r_metric else 5,
+        x.cuts = if (binned) xc else NULL,
+        y.cuts = if (binned) yc else NULL,
+        nfeatures = nfeatures, verbose = isTRUE(verbose)
+      ),
+      error = function(e) e
+    ),
+    warning = function(w) {
+      warns <<- c(warns, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  if (inherits(res, "error")) return(list(error = spatial_svf_error_message(res)))
+  if (any(grepl("None of the requested features vary", warns, fixed = TRUE))) {
+    return(list(error = "None of the selected features vary across the image cells in this layer. Try a different layer or other features."))
+  }
+  md <- tryCatch(res[[]], error = function(e) NULL)
+  if (is.null(md) || !nrow(md)) {
+    return(list(error = "Seurat returned no feature metadata. No feature may have varied across the selected cells."))
+  }
+  idx <- match(features, rownames(md))
+  if (identical(method, "moransi")) {
+    need <- c("MoransI_observed", "MoransI_p.value",
+              "moransi.spatially.variable", "moransi.spatially.variable.rank")
+    if (!all(need %in% colnames(md))) {
+      return(list(error = "Seurat did not return the expected Moran's I columns. Check that the selected features are numeric and vary across cells."))
+    }
+    out <- data.frame(
+      gene = features,
+      rank = md[idx, "moransi.spatially.variable.rank"],
+      spatially.variable = md[idx, "moransi.spatially.variable"],
+      MoransI_observed = md[idx, "MoransI_observed"],
+      MoransI_p_value = md[idx, "MoransI_p.value"],
+      stringsAsFactors = FALSE
+    )
+  } else {
+    score_col <- paste0("r.metric.", r_metric)
+    need <- c(score_col, "markvariogram.spatially.variable",
+              "markvariogram.spatially.variable.rank")
+    if (!all(need %in% colnames(md))) {
+      return(list(error = "Seurat did not return the expected mark variogram columns."))
+    }
+    out <- data.frame(
+      gene = features,
+      rank = md[idx, "markvariogram.spatially.variable.rank"],
+      spatially.variable = md[idx, "markvariogram.spatially.variable"],
+      r.metric = md[idx, score_col],
+      stringsAsFactors = FALSE
+    )
+  }
+  ok <- !is.na(idx) & !is.na(out$rank)
+  if (identical(method, "markvariogram")) {
+    ok <- ok & is.finite(out$r.metric)
+  } else {
+    ok <- ok & is.finite(out$MoransI_observed) & !is.na(out$MoransI_p_value)
+  }
+  dropped <- features[!ok]
+  out <- out[ok, , drop = FALSE]
+  if (!nrow(out)) {
+    return(list(error = "None of the selected features varied across the image cells (all were constant or could not be scored). Try another layer or other features."))
+  }
+  out$rank <- as.integer(out$rank)
+  out <- out[order(out$rank), , drop = FALSE]
+  rownames(out) <- NULL
+  elapsed <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
+  list(error = NULL, table = out, n_cells = n_cells, n_bins = n_bins,
+       requested = length(features), computed = nrow(out),
+       dropped = dropped, missing = missing, warnings = unique(warns),
+       params = list(image = image, assay = assay, layer = layer,
+                     method = method, r.metric = r_metric,
+                     x.cuts = if (binned) xc else NULL,
+                     y.cuts = if (binned) yc else NULL,
+                     nfeatures = nfeatures, binned = binned),
+       elapsed = elapsed)
+}

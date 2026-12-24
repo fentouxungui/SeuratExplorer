@@ -511,7 +511,8 @@ explorer_server <- function(input, output, session, data, verbose=FALSE){
                               'FeaturesDataframeAssay'= isolate(data$assay_slots),
                               'GeneclustersAssay' = c('counts', 'data'),
                               'ModuleScoreAssay' = c('counts', 'data'),
-                              'PbAssay' = c('counts', 'data'))
+                              'PbAssay' = c('counts', 'data'),
+                              'SpatialFeatureAssay' = isolate(data$assay_slots))
 
   filter_assay <- function(assay_info, allowed_slots){
     # assay_info is a list contains all slot names for each assay
@@ -520,7 +521,15 @@ explorer_server <- function(input, output, session, data, verbose=FALSE){
   }
 
   filter_slot <- function(assay_info, assay_selected, allowed_slots){
+    # assay_selected can briefly be stale (e.g. the assay chosen for the
+    # previous dataset) while the assay selectInput is being re-rendered after
+    # loading a new object; return an empty character vector instead of NULL.
+    if (is.null(assay_info) || is.null(assay_selected) || length(assay_selected) != 1L ||
+        is.na(assay_selected) || !nzchar(assay_selected)) {
+      return(character(0))
+    }
     slots_existed <- assay_info[[assay_selected]]
+    if (is.null(slots_existed)) return(character(0))
     return(slots_existed[slots_existed %in% allowed_slots])
   }
 
@@ -820,9 +829,10 @@ explorer_server <- function(input, output, session, data, verbose=FALSE){
     slot_choices <- filter_slot(assay_info = data$assays_slots_options,
                                 assay_selected = input$FeatureAssay,
                                 allowed_slots = assay_allowed_slots[['FeatureAssay']])
+    if (!length(slot_choices)) return(NULL)
     selectInput("FeatureSlot", "Slot:",
                 choices = slot_choices,
-                selected = ifelse('data' %in% slot_choices, 'data', slot_choices[1])) # default use data slot
+                selected = if ('data' %in% slot_choices) 'data' else slot_choices[1]) # default use data slot
   })
 
   # define Split Choice UI
@@ -1182,6 +1192,1406 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
       save_cached_plot(plot_cache, "featureplot", file)
     })
 
+  ################################ Spatial Plot (BETA): Cluster + Feature pages
+  # Both pages share the image / FOV settings, point style, FOV appearance,
+  # legend and canvas options through `spatial_shared`. Each page has its own
+  # input IDs (SpatialCluster* / SpatialFeature*), its own plot output, cache
+  # key and PDF file; observers below keep the two copies of every shared
+  # control in sync.
+  spatial_page_prefixes <- c(cluster = "SpatialCluster", feature = "SpatialFeature",
+                             linked = "SpatialLinked")
+  spatial_ids <- function(prefix, suffix) paste0(prefix, suffix)
+
+  spatial_shared <- reactiveValues(
+    image = NULL,
+    cell_filter_column = "__all__",
+    cell_filter_groups = character(0),
+    boundary = "__default__",
+    overlap = TRUE,
+    cell_size = 0.5,
+    point_size = 1.6,
+    stroke = 0,
+    point_opacity = 1,
+    crop = TRUE,
+    image_opacity = 1,
+    image_scale = NULL,
+    segmentations = FALSE,
+    dark_background = TRUE,
+    axes = FALSE,
+    coord_fixed = TRUE,
+    flip_xy = "default",
+    border_color = "#FFFFFF",
+    border_width = 0.3,
+    show_legend = TRUE,
+    plot_mode = TRUE,
+    hw_ratio = 0.9
+  )
+
+  spatial_shared_specs <- list(
+    list(key = "image", suffix = "Image", type = "select"),
+    list(key = "cell_filter_column", suffix = "CellFilterColumn", type = "select"),
+    list(key = "cell_filter_groups", suffix = "CellFilterGroups", type = "picker"),
+    list(key = "boundary", suffix = "Boundary", type = "picker"),
+    list(key = "overlap", suffix = "Overlap", type = "checkbox"),
+    list(key = "cell_size", suffix = "CellSize", type = "slider"),
+    list(key = "point_size", suffix = "PointSize", type = "slider"),
+    list(key = "stroke", suffix = "Stroke", type = "slider"),
+    list(key = "point_opacity", suffix = "PointOpacity", type = "slider"),
+    list(key = "crop", suffix = "Crop", type = "checkbox"),
+    list(key = "image_opacity", suffix = "ImageOpacity", type = "slider"),
+    list(key = "image_scale", suffix = "ImageScale", type = "select"),
+    list(key = "segmentations", suffix = "Segmentations", type = "checkbox"),
+    list(key = "dark_background", suffix = "DarkBackground", type = "checkbox"),
+    list(key = "axes", suffix = "Axes", type = "checkbox"),
+    list(key = "coord_fixed", suffix = "CoordFixed", type = "checkbox"),
+    list(key = "flip_xy", suffix = "FlipXY", type = "select"),
+    list(key = "border_color", suffix = "BorderColor", type = "colour"),
+    list(key = "border_width", suffix = "BorderWidth", type = "slider"),
+    list(key = "show_legend", suffix = "ShowLegend", type = "checkbox"),
+    list(key = "plot_mode", suffix = "PlotMode", type = "checkbox"),
+    list(key = "hw_ratio", suffix = "PlotHWRatio", type = "slider")
+  )
+  spatial_spec_for <- function(key) {
+    for (s in spatial_shared_specs) if (identical(s$key, key)) return(s)
+    NULL
+  }
+
+  spatial_update_input <- function(type, id, value) {
+    tryCatch(switch(type,
+      select = shiny::updateSelectInput(session, id, selected = value),
+      picker = shinyWidgets::updatePickerInput(session, id, selected = value),
+      checkbox = shiny::updateCheckboxInput(session, id, value = value),
+      slider = shiny::updateSliderInput(session, id, value = value),
+      colour = colourpicker::updateColourInput(session, id, value = value),
+      numeric = shiny::updateNumericInput(session, id, value = value)
+    ), error = function(e) NULL)
+    invisible(NULL)
+  }
+
+  spatial_normalize_shared <- function(key, value) {
+    if (identical(key, "cell_filter_groups")) {
+      if (is.null(value)) return(character(0))
+      return(as.character(value))
+    }
+    if (identical(key, "boundary")) {
+      if (is.null(value) || !length(value)) return("__default__")
+      return(as.character(value))
+    }
+    value
+  }
+
+  spatial_apply_shared <- function(key, value, from_prefix = NULL) {
+    value <- spatial_normalize_shared(key, value)
+    if (identical(spatial_shared[[key]], value)) return(invisible(FALSE))
+    spatial_shared[[key]] <- value
+    if (identical(key, "image")) {
+      # Image scale choices depend on the stored image; the ImageScale.UI
+      # renderUI picks the matching default on both pages.
+      spatial_shared$image_scale <- NULL
+    }
+    if (identical(key, "cell_filter_column")) {
+      spatial_shared$cell_filter_groups <- character(0)
+    }
+    spec <- spatial_spec_for(key)
+    if (!is.null(spec)) {
+      for (prefix in unname(spatial_page_prefixes)) {
+        if (!is.null(from_prefix) && identical(prefix, from_prefix)) next
+        id <- spatial_ids(prefix, spec$suffix)
+        if (!is.null(input[[id]])) {
+          spatial_update_input(spec$type, id, spatial_shared[[key]])
+        }
+        if (identical(key, "cell_filter_column")) {
+          gspec <- spatial_spec_for("cell_filter_groups")
+          gid <- spatial_ids(prefix, gspec$suffix)
+          if (!is.null(input[[gid]])) {
+            spatial_update_input(gspec$type, gid, character(0))
+          }
+        }
+      }
+    }
+    invisible(TRUE)
+  }
+
+  # Every shared input (on either page) writes into spatial_shared; the other
+  # page's copy of the input is updated so switching tabs keeps the settings.
+  for (spec in spatial_shared_specs) {
+    local({
+      s <- spec
+      for (prefix in unname(spatial_page_prefixes)) {
+        local({
+          p <- prefix
+          id <- spatial_ids(p, s$suffix)
+          observeEvent(input[[id]], {
+            raw <- input[[id]]
+            if (is.null(raw) && !(s$key %in% c("cell_filter_groups", "boundary"))) return()
+            spatial_apply_shared(s$key, raw, from_prefix = p)
+          }, ignoreNULL = FALSE, ignoreInit = TRUE)
+        })
+      }
+    })
+  }
+
+  spatial_current_info <- reactive({
+    obj <- data$obj
+    if (is.null(obj)) return(NULL)
+    imgs <- spatial_images(obj)
+    if (!length(imgs)) return(NULL)
+    nm <- spatial_shared$image
+    if (is.null(nm) || length(nm) != 1L || is.na(nm) || !nzchar(nm) || !(nm %in% imgs)) {
+      nm <- spatial_default_image(obj)
+    }
+    if (is.null(nm) || !length(nm) || is.na(nm) || !nzchar(nm)) return(NULL)
+    spatial_image_info(obj, nm)
+  })
+
+  # Keep the shared image / cell filter in sync with a newly loaded object.
+  observe({
+    obj <- data$obj
+    if (is.null(obj)) return()
+    imgs <- spatial_images(obj)
+    if (!length(imgs)) {
+      if (!is.null(isolate(spatial_shared$image))) spatial_shared$image <- NULL
+      return()
+    }
+    cur <- isolate(spatial_shared$image)
+    if (is.null(cur) || length(cur) != 1L || is.na(cur) || !(cur %in% imgs)) {
+      spatial_shared$image <- spatial_default_image(obj)
+    }
+    fc <- isolate(spatial_shared$cell_filter_column)
+    if (!identical(fc, "__all__") && !(fc %in% colnames(obj@meta.data))) {
+      spatial_shared$cell_filter_column <- "__all__"
+      spatial_shared$cell_filter_groups <- character(0)
+    }
+    bd <- isolate(spatial_shared$boundary)
+    if (is.null(bd) || !length(bd)) spatial_shared$boundary <- "__default__"
+    spatial_shared$image_scale <- NULL
+  })
+
+  spatial_available <- reactive({
+    object_has_spatial_data(data$obj)
+  })
+  output$spatial_has_images <- reactive({
+    isTRUE(spatial_available())
+  })
+  output$spatial_image_kind <- reactive({
+    info <- spatial_current_info()
+    if (is.null(info)) "none" else info$kind
+  })
+  output$spatial_has_segmentations <- reactive({
+    info <- spatial_current_info()
+    isTRUE(info$has_segmentations)
+  })
+  output$spatial_has_molecules <- reactive({
+    info <- spatial_current_info()
+    isTRUE(info$has_molecules)
+  })
+  outputOptions(output, "spatial_has_images", suspendWhenHidden = FALSE)
+  outputOptions(output, "spatial_image_kind", suspendWhenHidden = FALSE)
+  outputOptions(output, "spatial_has_segmentations", suspendWhenHidden = FALSE)
+  outputOptions(output, "spatial_has_molecules", suspendWhenHidden = FALSE)
+
+  spatial_image_choices <- reactive({
+    obj <- data$obj
+    if (is.null(obj)) return(NULL)
+    imgs <- spatial_images(obj)
+    if (!length(imgs)) return(NULL)
+    infos <- lapply(imgs, function(nm) spatial_image_info(obj, nm))
+    labels <- vapply(infos, function(x) {
+      n <- if (is.null(x) || is.na(x$n_coords)) "?" else format(x$n_coords, big.mark = ",")
+      sprintf("%s  [%s, %s coords]", x$name, paste(x$class, collapse = "/"), n)
+    }, character(1))
+    list(imgs = imgs, choices = stats::setNames(imgs, labels))
+  })
+
+  spatial_info_note_ui <- reactive({
+    info <- spatial_current_info()
+    if (is.null(info)) return(NULL)
+    n <- if (is.na(info$n_coords)) "?" else format(info$n_coords, big.mark = ",")
+    parts <- c(paste0(paste(info$class, collapse = "/"), " | ", n, " coords"),
+               if (!is.na(info$assay) && nzchar(info$assay)) paste0("assay ", info$assay) else NULL,
+               if (isTRUE(info$has_molecules)) paste0("molecules: ", length(info$molecule_features), " genes") else NULL)
+    slow_img <- length(info$img_dim) == 2L && all(is.finite(info$img_dim)) && max(info$img_dim) > 3000
+    warn <- character(0)
+    if (slow_img) {
+      warn <- c(warn, sprintf("The object stores a high-resolution tissue image (%s x %s px). Each render can take 10-35 s; set 'Tissue image opacity' to 0 for fast rendering (~1 s).",
+                              format(info$img_dim[1]), format(info$img_dim[2])))
+    } else if (!is.na(info$n_coords) && info$n_coords > 200000) {
+      warn <- c(warn, sprintf("Large image (%s spots / cells): each render can take several seconds.", n))
+    }
+    if (isTRUE(info$has_segmentations) && !is.na(info$n_coords) && info$n_coords > 50000) {
+      warn <- c(warn, sprintf("Drawing cell segmentations for %s cells can take ~30 s or more; use a zoomed image for a quick preview.", n))
+    }
+    if (!is.null(info$spot_issue)) {
+      reason_txt <- switch(info$spot_issue,
+        equals_scale_factor = "it equals the hires/lowres scale factor",
+        too_small = "it is far too small",
+        missing = "it is missing or invalid",
+        info$spot_issue)
+      cur <- if (is.finite(info$spot_current)) format(info$spot_current, digits = 4) else "NA"
+      exp <- if (is.finite(info$spot_expected)) format(round(info$spot_expected, 1), nsmall = 1) else "?"
+      warn <- c(warn, sprintf("This Visium image stores an invalid scale.factors$spot (%s; %s). Spot sizes would be nearly invisible. The viewer applies a display-only correction using a spot diameter of about %s px derived from the spot spacing; correct scale.factors$spot in the object to fix it permanently.",
+                              cur, reason_txt, exp))
+    }
+    div(class = "se-note-box",
+        p(paste(parts, collapse = " | "), class = "se-note-text"),
+        if (length(warn)) {
+          tags$div(lapply(warn, function(w) {
+            p(w, class = "se-note-text", style = "margin-top: 4px; color: #92400E;")
+          }))
+        })
+  })
+
+  # ---- Shared dynamic UI outputs, one per page prefix ----
+  for (prefix in unname(spatial_page_prefixes)) {
+    local({
+      p <- prefix
+      output[[paste0(p, "Image.UI")]] <- renderUI({
+        ch <- spatial_image_choices()
+        if (is.null(ch)) return(NULL)
+        if (verbose) { message("SeuratExplorer: preparing ", p, "Image.UI...") }
+        nm <- isolate(spatial_shared$image)
+        if (is.null(nm) || length(nm) != 1L || is.na(nm) || !(nm %in% ch$imgs)) {
+          nm <- spatial_default_image(data$obj)
+        }
+        selectInput(spatial_ids(p, "Image"), "Image / FOV:", choices = ch$choices, selected = nm)
+      })
+      output[[paste0(p, "InfoNote.UI")]] <- renderUI(spatial_info_note_ui())
+
+      output[[paste0(p, "CellFilterColumn.UI")]] <- renderUI({
+        info <- spatial_current_info()
+        if (is.null(info) || !identical(info$kind, "fov")) return(NULL)
+        opts <- data$cluster_options
+        if (!length(opts)) {
+          return(div(class = "se-note-box",
+                     p("No discrete metadata column was found, so cells cannot be filtered by group.",
+                       class = "se-note-text")))
+        }
+        col <- isolate(spatial_shared$cell_filter_column)
+        choices <- c(stats::setNames("__all__", "All cells"), opts)
+        if (is.null(col) || length(col) != 1L || is.na(col) ||
+            !(identical(col, "__all__") || col %in% opts)) col <- "__all__"
+        selectInput(spatial_ids(p, "CellFilterColumn"), "Show only cells from column:",
+                    choices = choices, selected = col)
+      })
+
+      output[[paste0(p, "CellFilterGroups.UI")]] <- renderUI({
+        info <- spatial_current_info()
+        if (is.null(info) || !identical(info$kind, "fov")) return(NULL)
+        obj <- data$obj
+        if (is.null(obj)) return(NULL)
+        col <- spatial_shared$cell_filter_column
+        if (is.null(col) || length(col) != 1L || is.na(col) || !nzchar(col) ||
+            identical(col, "__all__") || !(col %in% colnames(obj@meta.data))) return(NULL)
+        v <- obj@meta.data[[col]]
+        lv <- if (is.factor(v)) levels(droplevels(v)) else sort(unique(as.character(v[!is.na(v)])))
+        lv <- lv[!is.na(lv) & nzchar(lv)]
+        if (!length(lv)) {
+          return(div(class = "se-note-box",
+                     p("This column has no non-missing values.", class = "se-note-text")))
+        }
+        cur <- isolate(spatial_shared$cell_filter_groups)
+        sel <- if (!is.null(cur) && length(cur)) intersect(as.character(cur), lv) else character(0)
+        shinyWidgets::pickerInput(spatial_ids(p, "CellFilterGroups"),
+                                  "Show only these groups (empty = all cells):",
+                                  choices = lv,
+                                  selected = if (length(sel)) sel else NULL,
+                                  multiple = TRUE,
+                                  options = shinyWidgets::pickerOptions(actionsBox = TRUE, size = 10,
+                                                                         selectedTextFormat = "count > 3",
+                                                                         liveSearch = length(lv) > 10))
+      })
+
+      output[[paste0(p, "ImageScale.UI")]] <- renderUI({
+        info <- spatial_current_info()
+        if (is.null(info) || !identical(info$kind, "spatial") || !length(info$scales)) return(NULL)
+        scales <- info$scales
+        cur <- isolate(spatial_shared$image_scale)
+        selected <- if (!is.null(cur) && length(cur) == 1L && cur %in% scales) cur else NA_character_
+        if (is.na(selected)) {
+          selected <- spatial_guess_scale(data$obj, info)
+          if (is.na(selected) || !(selected %in% scales)) selected <- scales[1]
+        }
+        selectInput(spatial_ids(p, "ImageScale"), "Image scale:", choices = scales, selected = selected)
+      })
+
+      output[[paste0(p, "Boundary.UI")]] <- renderUI({
+        info <- spatial_current_info()
+        if (is.null(info) || !identical(info$kind, "fov")) return(NULL)
+        default_label <- if (!is.na(info$default_boundary)) paste0("Default (", info$default_boundary, ")") else "Default"
+        choices <- c(stats::setNames("__default__", default_label))
+        if (length(info$boundaries)) {
+          choices <- c(choices, stats::setNames(info$boundaries, info$boundaries))
+        }
+        cur <- isolate(spatial_shared$boundary)
+        cur <- if (is.null(cur) || !length(cur)) "__default__" else as.character(cur)
+        valid <- intersect(cur, unname(choices))
+        selected <- if (length(valid) && !("__default__" %in% valid)) valid else "__default__"
+        shinyWidgets::pickerInput(spatial_ids(p, "Boundary"), "Boundary layer(s):",
+                                  choices = choices, selected = selected, multiple = TRUE,
+                                  options = shinyWidgets::pickerOptions(actionsBox = TRUE, size = 10,
+                                                                         selectedTextFormat = "count > 2"))
+      })
+    })
+  }
+
+  # ---- Cluster page ----
+  output$SpatialClusterResolution.UI <- renderUI({
+    obj <- data$obj
+    if (is.null(obj)) return(NULL)
+    if (verbose) { message("SeuratExplorer: preparing SpatialClusterResolution.UI...") }
+    if (length(data$cluster_options) == 0) {
+      return(div(class = "se-note-box",
+                 p("No discrete metadata column was found. Clusters are coloured by the object's current identities.",
+                   class = "se-note-text")))
+    }
+    current <- isolate(input$SpatialClusterResolution)
+    selected <- if (!is.null(current) && length(current) == 1L && current %in% data$cluster_options) {
+      current
+    } else if (!is.null(data$cluster_default) && data$cluster_default %in% data$cluster_options) {
+      data$cluster_default
+    } else {
+      data$cluster_options[1]
+    }
+    selectInput("SpatialClusterResolution", "Cluster Resolution:",
+                choices = data$cluster_options, selected = selected)
+  })
+
+  # Levels of a cluster column ("ident" or a metadata column), in plotting order.
+  spatial_cluster_levels <- function(obj, cluster_col) {
+    if (is.null(obj) || is.null(cluster_col) || length(cluster_col) != 1L ||
+        is.na(cluster_col) || !nzchar(cluster_col)) return(character(0))
+    lv <- if (identical(cluster_col, "ident")) {
+      levels(SeuratObject::Idents(obj))
+    } else if (cluster_col %in% colnames(obj@meta.data)) {
+      v <- obj@meta.data[[cluster_col]]
+      if (is.factor(v)) levels(v) else sort(unique(as.character(v[!is.na(v)])))
+    } else {
+      character(0)
+    }
+    lv[!is.na(lv) & nzchar(lv)]
+  }
+
+  output$SpatialClusterHighlightedClusters.UI <- renderUI({
+    obj <- data$obj
+    if (is.null(obj)) return(NULL)
+    if (verbose) { message("SeuratExplorer: preparing SpatialClusterHighlightedClusters.UI...") }
+    col <- input$SpatialClusterResolution
+    if (is.null(col) || length(col) != 1L || is.na(col) || !nzchar(col) ||
+        !(col %in% colnames(obj@meta.data))) {
+      col <- data$cluster_default
+    }
+    if (is.null(col) || length(col) != 1L || is.na(col) || !nzchar(col) ||
+        !(col %in% colnames(obj@meta.data))) {
+      col <- data$cluster_options[1]
+    }
+    lv <- if (!is.null(col) && length(col) == 1L && !is.na(col) && nzchar(col) &&
+              col %in% colnames(obj@meta.data)) {
+      spatial_cluster_levels(obj, col)
+    } else {
+      spatial_cluster_levels(obj, "ident")
+    }
+    if (!length(lv)) return(NULL)
+    current <- isolate(input$SpatialClusterHighlightedClusters)
+    sel <- if (!is.null(current) && length(current)) intersect(as.character(current), lv) else character(0)
+    shinyWidgets::pickerInput("SpatialClusterHighlightedClusters", "Highlight clusters:",
+                              choices = lv,
+                              selected = if (length(sel)) sel else NULL,
+                              multiple = TRUE,
+                              options = shinyWidgets::pickerOptions(actionsBox = TRUE, size = 10,
+                                                                     selectedTextFormat = "count > 3",
+                                                                     liveSearch = length(lv) > 10))
+  })
+
+  # Molecule list parsing for FOV overlays on the Cluster page.
+  molecules_spatial <- reactiveValues(current = character(0), missing = character(0))
+  observe({
+    input$SpatialClusterMolecules
+    info <- spatial_current_info()
+    if (is.null(info) || !isTRUE(info$has_molecules)) {
+      if (length(isolate(molecules_spatial$current)) || length(isolate(molecules_spatial$missing))) {
+        molecules_spatial$current <- character(0)
+        molecules_spatial$missing <- character(0)
+      }
+      return()
+    }
+    res <- spatial_match_names(input$SpatialClusterMolecules, info$molecule_features)
+    if (!identical(sort(isolate(molecules_spatial$current)), sort(res$valid)) ||
+        !identical(sort(isolate(molecules_spatial$missing)), sort(res$missing))) {
+      molecules_spatial$current <- res$valid
+      molecules_spatial$missing <- res$missing
+    }
+  })
+
+  output$SpatialClusterMolsNote.UI <- renderUI({
+    info <- spatial_current_info()
+    if (is.null(info) || !isTRUE(info$has_molecules)) return(NULL)
+    mols <- molecules_spatial$current
+    missing <- molecules_spatial$missing
+    nm <- suppressWarnings(as.numeric(input$SpatialClusterNmol))
+    if (!length(nm) || !is.finite(nm) || nm < 1) nm <- 10000
+    msg <- character(0)
+    if (length(missing)) {
+      msg <- c(msg, paste0("Not found in this image's molecule layer (ignored): ",
+                           paste(missing, collapse = ", "), "."))
+    }
+    if (!length(mols)) {
+      if (length(missing)) {
+        msg <- c(msg, "No valid molecules entered; the cell plot is shown without molecules.")
+      }
+    } else {
+      total <- length(mols) * nm
+      if (total > 50000) {
+        msg <- c(msg, sprintf("Up to %s molecule points requested (%d genes x %s); rendering may take longer.",
+                              format(total, big.mark = ","), length(mols), format(nm, big.mark = ",")))
+      }
+      msg <- c(msg, paste0("Available molecule genes: ", length(info$molecule_features), "."))
+      if (isTRUE(input$SpatialClusterHideCellColors)) {
+        msg <- c(msg, "Cell colours are hidden (group.by = NA).")
+      }
+      fcol <- spatial_shared$cell_filter_column
+      if (!is.null(fcol) && length(fcol) == 1L && !is.na(fcol) && !identical(fcol, "__all__") &&
+          !is.null(spatial_shared$cell_filter_groups) && length(spatial_shared$cell_filter_groups) > 0) {
+        msg <- c(msg, "Molecule overlay is not restricted by the cell selection (Seurat behaviour).")
+      }
+    }
+    if (!length(msg)) return(NULL)
+    div(class = "se-note-box",
+        tags$div(lapply(msg, function(x) {
+          p(x, class = "se-note-text", style = "color: #92400E; margin-top: 2px;")
+        })))
+  })
+
+  output$SpatialClusterMolsColors.UI <- renderUI({
+    info <- spatial_current_info()
+    if (is.null(info) || !isTRUE(info$has_molecules)) return(NULL)
+    mols <- molecules_spatial$current
+    if (!length(mols)) {
+      return(p("Enter valid molecules first; colours can be chosen afterwards.",
+               style = "font-size: 11px; color: #5C636A; margin: 0;"))
+    }
+    if (length(mols) > 8) {
+      return(p("More than 8 molecules: the automatic Set1 palette is used.",
+               style = "font-size: 11px; color: #5C636A; margin: 0;"))
+    }
+    pal <- c("#E41A1C", "#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#FFFF33", "#A65628", "#F781BF")
+    tags$div(lapply(seq_along(mols), function(i) {
+      colourpicker::colourInput(paste0("SpatialClusterMolColor_", i),
+                                paste0("Color for ", mols[i], ":"),
+                                value = pal[i], showColour = "both",
+                                palette = "square", width = "100%")
+    }))
+  })
+
+  # ---- Feature page ----
+  output$SpatialFeatureAssays.UI <- renderUI({
+    req(data$assays_slots_options)
+    if (verbose) { message("SeuratExplorer: preparing SpatialFeatureAssays.UI...") }
+    assays_options <- filter_assay(assay_info = data$assays_slots_options,
+                                   allowed_slots = assay_allowed_slots[['SpatialFeatureAssay']])
+    if (!length(assays_options)) {
+      return(div(class = "se-note-box",
+                 p("This object has no assay with an expression layer that can be plotted.",
+                   class = "se-note-text")))
+    }
+    info <- spatial_current_info()
+    img_assay <- if (!is.null(info) && !is.na(info$assay) && nzchar(info$assay)) info$assay else NULL
+    # Visium-style images belong to one assay and the two assays may hold
+    # different cells (e.g. 8 um bins vs cell polygons), so start at the
+    # image's own assay. FOV images carry the raw load assay (e.g. Xenium)
+    # while expression is usually analysed in the default assay (e.g. SCT), so
+    # keep the object's default assay for FOV. A manual choice stays until the
+    # image changes again.
+    preferred <- if (!is.null(info) && identical(info$kind, "spatial") && !is.null(img_assay)) img_assay else data$assay_default
+    selected <- if (!is.null(preferred) && preferred %in% assays_options) {
+      preferred
+    } else if (!is.null(img_assay) && img_assay %in% assays_options) {
+      img_assay
+    } else if (!is.null(data$assay_default) && data$assay_default %in% assays_options) {
+      data$assay_default
+    } else {
+      assays_options[1]
+    }
+    selectInput("SpatialFeatureAssay", "Assay:", choices = assays_options, selected = selected)
+  })
+
+  output$SpatialFeatureAssayNote.UI <- renderUI({
+    info <- spatial_current_info()
+    if (is.null(info) || !identical(info$kind, "spatial")) return(NULL)
+    sel <- input$SpatialFeatureAssay
+    if (is.null(sel) || length(sel) != 1L || is.na(sel) || is.na(info$assay) ||
+        !nzchar(info$assay) || identical(sel, info$assay)) return(NULL)
+    div(class = "se-note-box",
+        p(sprintf("The image '%s' belongs to assay '%s', and the two assays may not share cells. If the plot reports that no cells were found, switch the assay back to '%s'.",
+                  info$name, info$assay, info$assay), class = "se-note-text"))
+  })
+
+  output$SpatialFeatureAssaySlots.UI <- renderUI({
+    info <- spatial_current_info()
+    if (!is.null(info) && identical(info$kind, "fov")) {
+      return(div(class = "se-note-box",
+                 p("FOV feature plots read expression from the selected assay's data layer; counts is used automatically when no data layer is present.",
+                   class = "se-note-text")))
+    }
+    req(input$SpatialFeatureAssay)
+    if (verbose) { message("SeuratExplorer: preparing SpatialFeatureAssaySlots.UI...") }
+    slot_choices <- filter_slot(assay_info = data$assays_slots_options,
+                                assay_selected = input$SpatialFeatureAssay,
+                                allowed_slots = assay_allowed_slots[['SpatialFeatureAssay']])
+    if (!length(slot_choices)) {
+      return(div(class = "se-note-box",
+                 p("The selected assay has no usable expression layer.", class = "se-note-text")))
+    }
+    selectInput("SpatialFeatureSlot", "Slot:", choices = slot_choices,
+                selected = if ('data' %in% slot_choices) 'data' else slot_choices[1])
+  })
+
+  # inform extra qc options for Gene symbol input
+  output$SpatialFeaturehints.UI <- renderUI({
+    if (length(data$extra_qc_options) == 0) {
+      NULL
+    } else if (length(data$extra_qc_options) > 10) {
+      div(class = "se-note-box",
+          p(paste0("Also supports: ", paste0(c(data$extra_qc_options[1:10], '...'), collapse = " ")),
+            class = "se-note-text"))
+    } else {
+      div(class = "se-note-box",
+          p(paste0("Also supports: ", paste0(data$extra_qc_options, collapse = " ")),
+            class = "se-note-text"))
+    }
+  })
+
+  # refresh the parsed feature cache when the gene input or the loaded data changes
+  features_spatial <- reactiveValues(features_current = NA)
+  observe({
+    input$SpatialFeatureGeneSymbol
+    req(data$obj, input$SpatialFeatureAssay)
+    assay <- input$SpatialFeatureAssay
+    if (!(assay %in% SeuratObject::Assays(data$obj))) return()
+    features_input <- CheckGene(InputGene = input$SpatialFeatureGeneSymbol,
+                                GeneLibrary = c(rownames(data$obj@assays[[assay]]),
+                                                data$extra_qc_options))
+    if (!identical(sort(isolate(features_spatial$features_current)), sort(features_input))) {
+      features_spatial$features_current <- features_input
+    }
+  })
+
+  # ---- Shared plot builder (used by both pages) ----
+  spatial_build_plot <- function(mode = c("cluster", "feature"), plot_id, dims) {
+    mode <- match.arg(mode)
+    if (verbose) { message("SeuratExplorer: preparing ", plot_id, "...") }
+    if (isTRUE(spatial_shared$plot_mode)) {
+      plot_w <- num_or(session$clientData[[paste0("output_", plot_id, "_width")]], 800)
+      plot_h <- plot_w * num_or(spatial_shared$hw_ratio, 0.9)
+    } else {
+      plot_w <- num_or(dims$width, 800)
+      plot_h <- num_or(dims$height, 720)
+    }
+    empty_result <- function() list(p = empty_plot, width = plot_w, height = plot_h)
+
+    obj <- data$obj
+    if (is.null(obj)) return(empty_result())
+    info <- spatial_current_info()
+    if (is.null(info)) return(empty_result())
+
+    # Boundary selection: "__default__" (or nothing) means the image default;
+    # otherwise one or more boundary names, validated against the image.
+    boundary_sel <- spatial_shared$boundary
+    boundary_sel <- if (is.null(boundary_sel)) character(0) else as.character(boundary_sel)
+    boundary_sel <- boundary_sel[!is.na(boundary_sel) & nzchar(boundary_sel)]
+    invalid_boundary <- identical(info$kind, "fov") && length(boundary_sel) &&
+      !("__default__" %in% boundary_sel) && length(info$boundaries) &&
+      any(!(boundary_sel %in% info$boundaries))
+    boundary_opt <- if (!length(boundary_sel) || "__default__" %in% boundary_sel || invalid_boundary) {
+      "__default__"
+    } else {
+      boundary_sel
+    }
+
+    opts <- list(
+      crop = isTRUE(spatial_shared$crop),
+      alpha = spatial_clamp01(spatial_shared$point_opacity, 1),
+      pt_size = num_or(spatial_shared$point_size, 1.6),
+      size = num_or(spatial_shared$cell_size, 0.5),
+      stroke = num_or(spatial_shared$stroke, 0),
+      image_alpha = spatial_clamp01(spatial_shared$image_opacity, 1),
+      label = identical(mode, "cluster") && isTRUE(input$SpatialClusterShowLabel),
+      label_size = num_or(input$SpatialClusterLabelSize, 5),
+      repel = identical(mode, "cluster") && isTRUE(input$SpatialClusterLabelRepel),
+      plot_segmentations = isTRUE(spatial_shared$segmentations) && isTRUE(info$has_segmentations),
+      dark_background = isTRUE(spatial_shared$dark_background),
+      axes = isTRUE(spatial_shared$axes),
+      coord_fixed = isTRUE(spatial_shared$coord_fixed),
+      flip_xy = spatial_shared$flip_xy,
+      boundary = boundary_opt,
+      overlap = isTRUE(spatial_shared$overlap),
+      border_color = spatial_shared$border_color,
+      border_size = max(spatial_num(spatial_shared$border_width, 0.3), 0)
+    )
+    img_scale <- spatial_shared$image_scale
+    if (!is.null(img_scale) && length(img_scale) == 1L && !is.na(img_scale) && img_scale %in% info$scales) {
+      opts$image_scale <- img_scale
+    } else {
+      opts$image_scale <- spatial_guess_scale(obj, info)
+    }
+
+    # FOV cell filter (shared between both pages)
+    opts$cells <- NULL
+    cell_filter_error <- NULL
+    if (identical(info$kind, "fov")) {
+      fcol <- spatial_shared$cell_filter_column
+      fgrp <- spatial_shared$cell_filter_groups
+      if (!is.null(fcol) && length(fcol) == 1L && !is.na(fcol) && nzchar(fcol) &&
+          !identical(fcol, "__all__") && fcol %in% colnames(obj@meta.data) &&
+          !is.null(fgrp) && length(fgrp) > 0) {
+        vals <- obj@meta.data[[fcol]]
+        keep <- !is.na(vals) & as.character(vals) %in% as.character(fgrp)
+        cells <- colnames(obj)[keep]
+        if (length(cells)) {
+          # Some FOV images only cover part of the object (e.g. a cropped zoom
+          # FOV); keep only cells that belong to the selected image.
+          img <- tryCatch(obj[[info$name]], error = function(e) NULL)
+          coords <- if (!is.null(img)) {
+            tryCatch(SeuratObject::GetTissueCoordinates(img, which = "centroids"),
+                     error = function(e) NULL)
+          } else NULL
+          if (!is.null(coords) && "cell" %in% colnames(coords)) {
+            cells <- intersect(cells, as.character(coords$cell))
+          }
+        }
+        if (!length(cells)) {
+          cell_filter_error <- sprintf("No cells match the selected groups in column '%s' (or none are present in this image). Pick other groups or clear the selection.", fcol)
+        } else {
+          opts$cells <- cells
+        }
+      }
+    }
+
+    if (!is.null(cell_filter_error)) {
+      p <- structure(list(message = cell_filter_error), class = "spatial_plot_error")
+    } else if (identical(mode, "cluster")) {
+      cluster_col <- input$SpatialClusterResolution
+      if (is.null(cluster_col) || length(cluster_col) != 1L || is.na(cluster_col) ||
+          !nzchar(cluster_col) || !(cluster_col %in% colnames(obj@meta.data))) {
+        cluster_col <- data$cluster_default
+      }
+      if (is.null(cluster_col) || length(cluster_col) != 1L || is.na(cluster_col) ||
+          !(cluster_col %in% colnames(obj@meta.data))) {
+        cluster_col <- data$cluster_options[1]
+      }
+      if (is.null(cluster_col) || length(cluster_col) != 1L || is.na(cluster_col) ||
+          !(cluster_col %in% colnames(obj@meta.data))) {
+        cluster_col <- "ident"
+      }
+      opts$group <- cluster_col
+      # Custom cluster colours, ordered like the levels used for plotting
+      color_map <- get_cluster_color_map(data, cluster_col)
+      lv <- spatial_cluster_levels(obj, cluster_col)
+      if (length(opts$cells) && length(lv)) {
+        # ImageDimPlot only draws the filtered cells; keep colour vectors
+        # aligned with the levels that actually remain in the filtered data.
+        idx <- match(opts$cells, colnames(obj))
+        kept <- if (identical(cluster_col, "ident")) {
+          as.character(SeuratObject::Idents(obj)[idx])
+        } else {
+          as.character(obj@meta.data[[cluster_col]][idx])
+        }
+        lv <- lv[lv %in% unique(kept)]
+      }
+      if (!is.null(color_map) && length(lv)) {
+        opts$cols <- unname(complete_cluster_colors(color_map, lv))
+      }
+      # Highlight clusters: selected groups keep their colours, everything
+      # else is drawn in light grey (the grouping is rebuilt on a local copy
+      # by spatial_plot_dispatch; the stored object is never modified).
+      hl_sel <- input$SpatialClusterHighlightedClusters
+      if (!is.null(hl_sel) && length(hl_sel)) {
+        hl_sel <- as.character(hl_sel)
+        hl_sel <- hl_sel[!is.na(hl_sel) & nzchar(hl_sel)]
+      } else {
+        hl_sel <- character(0)
+      }
+      if (length(hl_sel) && length(lv)) {
+        hl_lv <- lv[lv %in% hl_sel]
+        if (length(hl_lv)) {
+          pal <- stats::setNames(unname(complete_cluster_colors(color_map, lv)), lv)
+          opts$highlight_groups <- hl_lv
+          opts$highlight_palette <- pal
+        }
+      }
+      # Molecule overlay (FOV images with a molecules layer)
+      if (identical(info$kind, "fov")) {
+        mols <- molecules_spatial$current
+        if (length(mols)) {
+          opts$molecules <- mols
+          opts$nmols <- num_or(input$SpatialClusterNmol, 10000)
+          opts$mols_size <- num_or(input$SpatialClusterMolsSize, 0.1)
+          opts$mols_alpha <- spatial_clamp01(input$SpatialClusterMolsAlpha, 1)
+          opts$group_off <- isTRUE(input$SpatialClusterHideCellColors)
+          if (isTRUE(input$SpatialClusterCustomMolsCols) && length(mols) <= 8) {
+            ids <- paste0("SpatialClusterMolColor_", seq_along(mols))
+            ccs <- vapply(ids, function(id) {
+              v <- input[[id]]
+              if (is.null(v) || !length(v) || is.na(v) || !nzchar(v)) "" else as.character(v)[1]
+            }, character(1))
+            if (all(nzchar(ccs))) opts$mols_cols <- unname(ccs)
+          }
+        }
+      }
+      p <- tryCatch(
+        spatial_plot_dispatch(obj, info, mode = "cluster", opts = opts),
+        error = function(e) {
+          structure(list(message = spatial_error_message(e, info, "cluster")),
+                    class = "spatial_plot_error")
+        }
+      )
+    } else {
+      genes <- features_spatial$features_current
+      if (!length(genes) || any(is.na(genes))) return(empty_result())
+      preferred_assay <- if (identical(info$kind, "spatial") && !is.na(info$assay) && nzchar(info$assay)) {
+        info$assay
+      } else {
+        data$assay_default
+      }
+      assay <- input$SpatialFeatureAssay
+      if (is.null(assay) || length(assay) != 1L || is.na(assay) ||
+          !(assay %in% SeuratObject::Assays(obj))) {
+        assay <- preferred_assay
+      }
+      if (is.null(assay) || length(assay) != 1L || is.na(assay) ||
+          !(assay %in% SeuratObject::Assays(obj))) {
+        assay <- if (!is.na(info$assay) && nzchar(info$assay)) info$assay else data$assay_default
+      }
+      if (is.null(assay) || length(assay) != 1L || is.na(assay) ||
+          !(assay %in% SeuratObject::Assays(obj))) {
+        assay <- SeuratObject::Assays(obj)[1]
+      }
+      genes <- genes[genes %in% c(rownames(obj[[assay]]), data$extra_qc_options)]
+      if (!length(genes)) return(empty_result())
+      opts$features <- genes
+      opts$min_cutoff <- if (!is.null(input$SpatialFeatureMinCutoff) && is.numeric(input$SpatialFeatureMinCutoff) &&
+                             input$SpatialFeatureMinCutoff > 0) paste0("q", round(input$SpatialFeatureMinCutoff)) else NA
+      opts$max_cutoff <- if (!is.null(input$SpatialFeatureMaxCutoff) && is.numeric(input$SpatialFeatureMaxCutoff) &&
+                             input$SpatialFeatureMaxCutoff < 100) paste0("q", round(input$SpatialFeatureMaxCutoff)) else NA
+      pre_error <- NULL
+      if (identical(info$kind, "fov")) {
+        if (isTRUE(input$SpatialFeatureBlend)) {
+          if (length(genes) != 2L) {
+            pre_error <- sprintf("Blending needs exactly two genes; you entered %d. Add or remove genes (or turn off Blend).", length(genes))
+          } else {
+            opts$blend <- TRUE
+            opts$blend_threshold <- spatial_clamp01(input$SpatialFeatureBlendThreshold, 0.5)
+            neg <- input$SpatialFeatureBlendNegativeColor
+            f1c <- input$SpatialFeatureBlendFeature1Color
+            f2c <- input$SpatialFeatureBlendFeature2Color
+            if (is.null(neg) || !nzchar(neg)) neg <- "#D3D3D3"
+            if (is.null(f1c) || !nzchar(f1c)) f1c <- "#FF0000"
+            if (is.null(f2c) || !nzchar(f2c)) f2c <- "#00FF00"
+            opts$cols <- c(neg, f1c, f2c)
+          }
+        } else {
+          low <- input$SpatialFeatureLowColor
+          high <- input$SpatialFeatureHighColor
+          if (is.null(low) || !nzchar(low)) low <- "#E5E5E5"
+          if (is.null(high) || !nzchar(high)) high <- "#FF0000"
+          opts$cols <- c(low, high)
+        }
+      } else {
+        # SpatialFeaturePlot has no `cols` argument; the slot must exist
+        slots <- filter_slot(assay_info = data$assays_slots_options,
+                             assay_selected = assay,
+                             allowed_slots = assay_allowed_slots[['SpatialFeatureAssay']])
+        slot <- input$SpatialFeatureSlot
+        if (is.null(slot) || length(slot) != 1L || is.na(slot) || !nzchar(slot) ||
+            !(slot %in% slots)) {
+          slot <- if ("data" %in% slots) "data" else if (length(slots)) slots[1] else NA_character_
+        }
+        if (is.na(slot) || !nzchar(slot)) return(empty_result())
+        opts$slot <- slot
+      }
+      if (!is.null(pre_error)) {
+        p <- structure(list(message = pre_error), class = "spatial_plot_error")
+      } else {
+        p <- tryCatch(
+          spatial_plot_dispatch(obj, info, mode = "feature", opts = opts, assay = assay),
+          error = function(e) {
+            structure(list(message = spatial_error_message(e, info, "feature",
+                                                           assay = assay,
+                                                           slot = if (!is.null(opts$slot)) opts$slot else NA)),
+                      class = "spatial_plot_error")
+          }
+        )
+      }
+    }
+
+    if (inherits(p, "spatial_plot_error")) {
+      p <- spatial_error_plot(p$message)
+    } else if (identical(spatial_shared$show_legend, FALSE) &&
+               !(identical(mode, "feature") && identical(info$kind, "fov") && isTRUE(input$SpatialFeatureBlend))) {
+      # BlendMap is a separate patchwork panel that theme/guides cannot hide
+      # (verified), so the blend branch always keeps its colour key.
+      p <- spatial_hide_legend(p)
+    }
+    list(p = p, width = plot_w, height = plot_h)
+  }
+
+  # ---- Per-page plot outputs, resize handlers and downloads ----
+  spatial_page_meta <- list(
+    spatialclusterplot = list(mode = "cluster", prefix = "SpatialCluster", download = "downloadspatialclusterplot"),
+    spatialfeatureplot = list(mode = "feature", prefix = "SpatialFeature", download = "downloadspatialfeatureplot")
+  )
+  spatial_dims_store <- list(
+    spatialclusterplot = reactiveValues(width = 800, height = 720),
+    spatialfeatureplot = reactiveValues(width = 800, height = 720)
+  )
+  for (plot_id in names(spatial_page_meta)) {
+    local({
+      pid <- plot_id
+      meta <- spatial_page_meta[[pid]]
+      dims <- spatial_dims_store[[pid]]
+      observeEvent(input[[paste0(pid, "_width")]], {
+        req(input[[paste0(pid, "_width")]])
+        dims$width <- input[[paste0(pid, "_width")]]
+      }, ignoreNULL = TRUE, ignoreInit = TRUE)
+      observeEvent(input[[paste0(pid, "_height")]], {
+        req(input[[paste0(pid, "_height")]])
+        dims$height <- input[[paste0(pid, "_height")]]
+      }, ignoreNULL = TRUE, ignoreInit = TRUE)
+      output[[paste0(pid, "_resizable_ui")]] <- renderUI({
+        obj <- data$obj
+        if (is.null(obj)) return(NULL)
+        if (!length(spatial_images(obj))) {
+          return(div(class = "se-empty-state",
+                     div(style = "max-width: 560px;",
+                         tags$strong("No spatial images found."),
+                         tags$p("This object has no entries in its images slot (typical for dissociated scRNA-seq objects). Load a Visium, Visium HD, Xenium or Slide-seq object to use this page.",
+                                style = "margin: 6px 0 0 0; font-size: 12px;"))))
+        }
+        if (isTRUE(spatial_shared$plot_mode)) {
+          withSpinner(plotOutput(pid, height = "auto"), hide.ui = FALSE)
+        } else {
+          create_resizable_plot_ui(plot_id = pid, initial_width = 800, initial_height = 720)
+        }
+      })
+      output[[pid]] <- renderPlot({
+        res <- spatial_build_plot(meta$mode, plot_id = pid, dims = dims)
+        store_plot(plot_cache, pid, res$p, res$width, res$height)
+        return(res$p)
+      }, height = function() {
+        if (isTRUE(spatial_shared$plot_mode)) {
+          num_or(session$clientData[[paste0("output_", pid, "_width")]], 800) *
+            num_or(spatial_shared$hw_ratio, 0.9)
+        } else {
+          if (is.null(dims$height)) 720 else dims$height
+        }
+      })
+      output[[meta$download]] <- downloadHandler(
+        filename = function() paste0(pid, ".pdf"),
+        content = function(file) {
+          save_cached_plot(plot_cache, pid, file)
+        })
+    })
+  }
+
+  ################################ Linked Spatial Plot (BETA)
+  # Native reimplementation of Seurat::LinkedDimPlot() as an embedded page:
+  # standard Shiny brush/click/hover events on two ggplot panels (UMAP +
+  # spatial). No miniUI / runGadget, no Seurat internal plotting functions.
+  spatial_linked_reductions <- function() {
+    obj <- data$obj
+    if (is.null(obj)) return(character(0))
+    reds <- tryCatch(SeuratObject::Reductions(obj), error = function(e) character(0))
+    opts <- data$reduction_options
+    if (length(opts)) {
+      vals <- unname(as.character(opts))
+      vals <- vals[vals %in% reds]
+      if (length(vals)) return(vals)
+    }
+    reds
+  }
+
+  spatial_linked_ready <- reactive({
+    obj <- data$obj
+    if (is.null(obj)) return(FALSE)
+    length(spatial_images(obj)) > 0 && length(spatial_linked_reductions()) > 0
+  })
+  output$spatial_linked_ready <- reactive(spatial_linked_ready())
+  outputOptions(output, "spatial_linked_ready", suspendWhenHidden = FALSE)
+
+  output$SpatialLinkedReduction.UI <- renderUI({
+    reds <- spatial_linked_reductions()
+    if (!length(reds)) {
+      return(div(class = "se-note-box",
+                 p("No dimensionality reduction found in this object. Run UMAP / t-SNE / PCA first or load an object that already has one.",
+                   class = "se-note-text")))
+    }
+    current <- isolate(input$SpatialLinkedReduction)
+    selected <- if (!is.null(current) && length(current) == 1L && current %in% reds) {
+      current
+    } else if (!is.null(data$reduction_default) && data$reduction_default %in% reds) {
+      data$reduction_default
+    } else {
+      reds[1]
+    }
+    selectInput("SpatialLinkedReduction", "Reduction:", choices = reds, selected = selected)
+  })
+
+  output$SpatialLinkedDims.UI <- renderUI({
+    obj <- data$obj
+    if (is.null(obj)) return(NULL)
+    reds <- spatial_linked_reductions()
+    if (!length(reds)) return(NULL)
+    red <- input$SpatialLinkedReduction
+    if (is.null(red) || length(red) != 1L || is.na(red) || !(red %in% reds)) red <- reds[1]
+    emb <- tryCatch(SeuratObject::Embeddings(obj[[red]]), error = function(e) NULL)
+    if (is.null(emb) || ncol(emb) < 1L) return(NULL)
+    n <- ncol(emb)
+    choices <- stats::setNames(as.character(seq_len(n)), colnames(emb))
+    cur1 <- isolate(input$SpatialLinkedDim1)
+    cur2 <- isolate(input$SpatialLinkedDim2)
+    sel1 <- if (!is.null(cur1) && length(cur1) == 1L && cur1 %in% names(choices)) cur1 else "1"
+    sel2 <- if (!is.null(cur2) && length(cur2) == 1L && cur2 %in% names(choices)) cur2 else if (n >= 2L) "2" else "1"
+    tagList(
+      selectInput("SpatialLinkedDim1", "Dim 1 (x-axis):", choices = choices, selected = sel1),
+      selectInput("SpatialLinkedDim2", "Dim 2 (y-axis):", choices = choices, selected = sel2)
+    )
+  })
+
+  output$SpatialLinkedGroup.UI <- renderUI({
+    obj <- data$obj
+    if (is.null(obj)) return(NULL)
+    opts <- data$cluster_options
+    choices <- c("Current identities (ident)" = "ident")
+    if (length(opts)) choices <- c(choices, opts)
+    current <- isolate(input$SpatialLinkedGroup)
+    selected <- if (!is.null(current) && length(current) == 1L && current %in% unname(choices)) {
+      current
+    } else if (!is.null(data$cluster_default) && data$cluster_default %in% colnames(obj@meta.data)) {
+      data$cluster_default
+    } else {
+      "ident"
+    }
+    selectInput("SpatialLinkedGroup", "Group (colour):", choices = choices, selected = selected)
+  })
+
+  output$SpatialLinkedSpatialSize.UI <- renderUI({
+    info <- spatial_current_info()
+    is_fov <- !is.null(info) && identical(info$kind, "fov")
+    if (is_fov) {
+      sliderInput("SpatialLinkedSpatialSize", "Cell point size:", min = 0.05, max = 5, value = 0.5, step = 0.05)
+    } else {
+      sliderInput("SpatialLinkedSpatialSize", "Spot point size:", min = 0.05, max = 30, value = 1.6, step = 0.05)
+    }
+  })
+
+  spatial_linked_prep <- reactive({
+    obj <- data$obj
+    if (is.null(obj)) return(list(error = "No object loaded."))
+    info <- spatial_current_info()
+    if (is.null(info)) return(list(error = "No spatial image is selected."))
+    reds <- spatial_linked_reductions()
+    if (!length(reds)) return(list(error = "No dimensionality reduction found in this object."))
+    red <- input$SpatialLinkedReduction
+    if (is.null(red) || length(red) != 1L || is.na(red) || !(red %in% reds)) red <- reds[1]
+    emb <- tryCatch(SeuratObject::Embeddings(obj[[red]]), error = function(e) NULL)
+    if (is.null(emb) || ncol(emb) < 2L) {
+      return(list(error = "The selected reduction needs at least two dimensions."))
+    }
+    dim1 <- suppressWarnings(as.integer(input$SpatialLinkedDim1))
+    dim2 <- suppressWarnings(as.integer(input$SpatialLinkedDim2))
+    if (length(dim1) != 1L || is.na(dim1) || dim1 < 1L || dim1 > ncol(emb)) dim1 <- 1L
+    if (length(dim2) != 1L || is.na(dim2) || dim2 < 1L || dim2 > ncol(emb)) dim2 <- min(2L, ncol(emb))
+
+    img <- tryCatch(obj[[info$name]], error = function(e) NULL)
+    if (is.null(img)) return(list(error = "The selected image was not found in the object."))
+    if (identical(info$kind, "fov")) {
+      co <- tryCatch(SeuratObject::GetTissueCoordinates(img, which = "centroids"),
+                     error = function(e) NULL)
+    } else {
+      sc <- spatial_shared$image_scale
+      if (is.null(sc) || length(sc) != 1L || is.na(sc) || !nzchar(sc) || !(sc %in% info$scales)) {
+        sc <- spatial_guess_scale(obj, info)
+      }
+      co <- NULL
+      if (!is.na(sc) && nzchar(sc)) {
+        co <- tryCatch(SeuratObject::GetTissueCoordinates(img, scale = sc),
+                       error = function(e) NULL)
+      }
+      if (is.null(co)) {
+        co <- tryCatch(SeuratObject::GetTissueCoordinates(img), error = function(e) NULL)
+      }
+    }
+    if (is.null(co)) return(list(error = "Could not read tissue coordinates for this image."))
+    xy <- spatial_coords_xy(co)
+    cell_ids <- if ("cell" %in% colnames(co)) as.character(co$cell) else rownames(co)
+    if (is.null(xy) || is.null(cell_ids) || nrow(xy) != length(cell_ids)) {
+      return(list(error = "Tissue coordinates are not in the expected format."))
+    }
+    common <- intersect(cell_ids, rownames(emb))
+    if (!length(common)) {
+      return(list(error = "The cells of this image and the cells of the reduction do not overlap."))
+    }
+    idx_co <- match(common, cell_ids)
+    sp_x <- as.numeric(xy[idx_co, 1])
+    sp_y <- as.numeric(xy[idx_co, 2])
+    dp_x <- as.numeric(emb[common, dim1])
+    dp_y <- as.numeric(emb[common, dim2])
+
+    group_col <- input$SpatialLinkedGroup
+    if (is.null(group_col) || length(group_col) != 1L || is.na(group_col) || !nzchar(group_col) ||
+        (!identical(group_col, "ident") && !(group_col %in% colnames(obj@meta.data)))) {
+      group_col <- if (!is.null(data$cluster_default) && data$cluster_default %in% colnames(obj@meta.data)) {
+        data$cluster_default
+      } else {
+        "ident"
+      }
+    }
+    if (identical(group_col, "ident")) {
+      group <- as.character(SeuratObject::Idents(obj)[common])
+      lv <- levels(SeuratObject::Idents(obj))
+    } else {
+      group <- as.character(obj@meta.data[common, group_col])
+      v <- obj@meta.data[[group_col]]
+      lv <- if (is.factor(v)) levels(v) else sort(unique(as.character(v[!is.na(v)])))
+    }
+    group[is.na(group)] <- "NA"
+    lv <- lv[!is.na(lv) & nzchar(lv)]
+    lv_present <- lv[lv %in% unique(group)]
+    if (!length(lv_present)) lv_present <- sort(unique(group))
+    color_map <- get_cluster_color_map(data, group_col)
+    palette <- stats::setNames(unname(complete_cluster_colors(color_map, lv_present)), lv_present)
+
+    plot_data <- data.frame(cell = common, sp_x = sp_x, sp_y = sp_y,
+                            dp_x = dp_x, dp_y = dp_y, group = group,
+                            stringsAsFactors = FALSE)
+    good <- is.finite(plot_data$sp_x) & is.finite(plot_data$sp_y) &
+      is.finite(plot_data$dp_x) & is.finite(plot_data$dp_y)
+    plot_data <- plot_data[good, , drop = FALSE]
+    if (!nrow(plot_data)) {
+      return(list(error = "No cells have both image coordinates and reduction values."))
+    }
+    list(error = NULL, data = plot_data, info = info, img = img,
+         reduction = red, dim1 = dim1, dim2 = dim2,
+         dim_names = colnames(emb)[c(dim1, dim2)],
+         group_col = group_col, levels = lv_present, palette = palette,
+         sp_y_min = min(plot_data$sp_y), sp_y_max = max(plot_data$sp_y),
+         n_total = nrow(plot_data))
+  })
+
+  spatial_linked_selected <- reactiveVal(character(0))
+  spatial_linked_reset_state <- function() {
+    spatial_linked_selected(character(0))
+    try(session$resetBrush("dim_brush"), silent = TRUE)
+    try(session$resetBrush("sp_brush"), silent = TRUE)
+  }
+  # Any change of object / reduction / dims / image / group clears selection.
+  observe({
+    prep <- spatial_linked_prep()
+    spatial_linked_selected(character(0))
+    try(session$resetBrush("dim_brush"), silent = TRUE)
+    try(session$resetBrush("sp_brush"), silent = TRUE)
+  })
+
+  spatial_linked_flip_y <- function(pt, sp_y_min, sp_y_max) {
+    if (!is.null(pt$y)) pt$y <- sp_y_max - (pt$y - sp_y_min)
+    pt
+  }
+  spatial_linked_group_selection <- function(prep, cell) {
+    grp <- prep$data$group[match(cell, prep$data$cell)]
+    if (is.na(grp)) return(character(0))
+    prep$data$cell[prep$data$group == grp]
+  }
+
+  observeEvent(input$dim_brush, {
+    b <- input$dim_brush
+    if (is.null(b) || is.null(b$xmin) || is.null(b$xmax) || is.null(b$ymin) || is.null(b$ymax)) return()
+    prep <- spatial_linked_prep()
+    if (!is.null(prep$error)) return()
+    sel <- tryCatch(
+      shiny::brushedPoints(prep$data, b, allRows = TRUE, xvar = "dp_x", yvar = "dp_y")$selected_,
+      error = function(e) logical(0)
+    )
+    if (!length(sel)) return()
+    spatial_linked_selected(prep$data$cell[sel])
+    try(session$resetBrush("sp_brush"), silent = TRUE)
+  })
+
+  observeEvent(input$sp_brush, {
+    b <- input$sp_brush
+    if (is.null(b) || is.null(b$xmin) || is.null(b$xmax) || is.null(b$ymin) || is.null(b$ymax)) return()
+    prep <- spatial_linked_prep()
+    if (!is.null(prep$error)) return()
+    b <- spatial_linked_flip_y(b, prep$sp_y_min, prep$sp_y_max)
+    lo <- min(b$ymin, b$ymax); hi <- max(b$ymin, b$ymax)
+    b$ymin <- lo; b$ymax <- hi
+    # Recompute after normalisation so the smaller value is in ymin.
+    sel <- tryCatch(
+      shiny::brushedPoints(prep$data, b, allRows = TRUE, xvar = "sp_x", yvar = "sp_y")$selected_,
+      error = function(e) logical(0)
+    )
+    if (!length(sel)) return()
+    spatial_linked_selected(prep$data$cell[sel])
+    try(session$resetBrush("dim_brush"), silent = TRUE)
+  })
+
+  observeEvent(input$dim_click, {
+    pt <- input$dim_click
+    if (is.null(pt) || is.null(pt$x) || is.null(pt$y)) return()
+    prep <- spatial_linked_prep()
+    if (!is.null(prep$error)) return()
+    hit <- tryCatch(
+      shiny::nearPoints(prep$data, pt, threshold = 10, maxpoints = 1, xvar = "dp_x", yvar = "dp_y"),
+      error = function(e) NULL
+    )
+    if (is.null(hit) || !nrow(hit)) return()
+    spatial_linked_selected(spatial_linked_group_selection(prep, hit$cell[1]))
+    try(session$resetBrush("dim_brush"), silent = TRUE)
+    try(session$resetBrush("sp_brush"), silent = TRUE)
+  })
+
+  observeEvent(input$sp_click, {
+    pt <- input$sp_click
+    if (is.null(pt) || is.null(pt$x) || is.null(pt$y)) return()
+    prep <- spatial_linked_prep()
+    if (!is.null(prep$error)) return()
+    pt <- spatial_linked_flip_y(pt, prep$sp_y_min, prep$sp_y_max)
+    hit <- tryCatch(
+      shiny::nearPoints(prep$data, pt, threshold = 10, maxpoints = 1, xvar = "sp_x", yvar = "sp_y"),
+      error = function(e) NULL
+    )
+    if (is.null(hit) || !nrow(hit)) return()
+    spatial_linked_selected(spatial_linked_group_selection(prep, hit$cell[1]))
+    try(session$resetBrush("dim_brush"), silent = TRUE)
+    try(session$resetBrush("sp_brush"), silent = TRUE)
+  })
+
+  observeEvent(input$SpatialLinkedReset, {
+    spatial_linked_reset_state()
+  })
+
+  spatial_linked_hover <- reactive({
+    prep <- spatial_linked_prep()
+    if (!is.null(prep$error)) return(NULL)
+    hit <- NULL
+    if (!is.null(input$dim_hover) && !is.null(input$dim_hover$x) && !is.null(input$dim_hover$y)) {
+      hit <- tryCatch(
+        shiny::nearPoints(prep$data, input$dim_hover, threshold = 10, maxpoints = 1, xvar = "dp_x", yvar = "dp_y"),
+        error = function(e) NULL
+      )
+    } else if (!is.null(input$sp_hover) && !is.null(input$sp_hover$x) && !is.null(input$sp_hover$y)) {
+      pt <- spatial_linked_flip_y(input$sp_hover, prep$sp_y_min, prep$sp_y_max)
+      hit <- tryCatch(
+        shiny::nearPoints(prep$data, pt, threshold = 10, maxpoints = 1, xvar = "sp_x", yvar = "sp_y"),
+        error = function(e) NULL
+      )
+    }
+    if (is.null(hit) || !nrow(hit)) return(NULL)
+    hit[1, , drop = FALSE]
+  })
+
+  output$spatialLinkedInfo <- renderPrint({
+    h <- spatial_linked_hover()
+    if (is.null(h)) {
+      cat("")
+    } else {
+      cat("Cell: ", as.character(h$cell[1]), " | Group: ", as.character(h$group[1]), sep = "")
+    }
+  })
+
+  output$spatialLinkedSelectionSummary <- renderText({
+    prep <- spatial_linked_prep()
+    if (!is.null(prep$error)) return("")
+    sel <- prep$data$cell %in% spatial_linked_selected()
+    if (!any(sel)) return("none (brush a region or click a point)")
+    paste0(sum(sel), " cells / ", length(unique(prep$data$group[sel])), " groups")
+  })
+
+  spatial_linked_plots <- reactive({
+    prep <- spatial_linked_prep()
+    if (!is.null(prep$error)) return(list(error = prep$error))
+    df <- prep$data
+    sel <- df$cell %in% spatial_linked_selected()
+    grey_unsel <- isTRUE(input$SpatialLinkedGreyUnselected)
+    unsel_alpha <- spatial_clamp01(input$SpatialLinkedUnselectedAlpha, 0.1)
+    any_sel <- any(sel)
+    df$alpha_plot <- if (any_sel) ifelse(sel, 1, unsel_alpha) else rep(1, nrow(df))
+    df$fill_plot <- if (grey_unsel && any_sel) ifelse(sel, df$group, "__other__") else df$group
+    palette <- prep$palette
+    fill_values <- c(palette, "__other__" = "grey80")
+    lv <- prep$levels
+    show_legend <- !identical(input$SpatialLinkedShowLegend, FALSE)
+    dim_size <- num_or(input$SpatialLinkedDimPointSize, 1)
+
+    p_dim <- ggplot2::ggplot(df, ggplot2::aes(x = .data$dp_x, y = .data$dp_y)) +
+      ggplot2::geom_point(ggplot2::aes(fill = .data$fill_plot, alpha = .data$alpha_plot),
+                          shape = 21, size = dim_size, stroke = 0, colour = "white") +
+      ggplot2::scale_fill_manual(values = fill_values, limits = lv, drop = FALSE, na.value = "grey80") +
+      ggplot2::scale_alpha_identity() +
+      ggplot2::coord_fixed() +
+      ggplot2::theme_bw() +
+      ggplot2::labs(x = prep$dim_names[1], y = prep$dim_names[2], fill = prep$group_col)
+    if (!show_legend) p_dim <- p_dim + ggplot2::theme(legend.position = "none")
+
+    sp_size <- num_or(input$SpatialLinkedSpatialSize,
+                      if (identical(prep$info$kind, "fov")) 0.5 else 1.6)
+    p_sp <- ggplot2::ggplot(df, ggplot2::aes(x = .data$sp_x, y = .data$sp_y))
+    if (identical(prep$info$kind, "spatial")) {
+      img <- prep$img
+      img_arr <- tryCatch(methods::slot(img, "image"), error = function(e) NULL)
+      img_h <- if (!is.null(img_arr) && length(dim(img_arr)) >= 2L) dim(img_arr)[1] else NA_integer_
+      img_w <- if (!is.null(img_arr) && length(dim(img_arr)) >= 2L) dim(img_arr)[2] else NA_integer_
+      if (!is.na(img_w) && !is.na(img_h)) {
+        if (!identical(input$SpatialLinkedCrop, FALSE)) {
+          xlim <- range(df$sp_x, na.rm = TRUE)
+          ylim <- range(df$sp_y, na.rm = TRUE)
+          if (diff(xlim) == 0) xlim <- xlim + c(-1, 1)
+          if (diff(ylim) == 0) ylim <- ylim + c(-1, 1)
+          pad_x <- 0.02 * diff(xlim); pad_y <- 0.02 * diff(ylim)
+          xlim <- c(max(0, xlim[1] - pad_x), min(img_w, xlim[2] + pad_x))
+          ylim <- c(max(0, ylim[1] - pad_y), min(img_h, ylim[2] + pad_y))
+        } else {
+          xlim <- c(0, img_w)
+          ylim <- c(0, img_h)
+        }
+        p_sp <- p_sp + ggplot2::annotation_raster(img_arr, xmin = 0, xmax = img_w,
+                                                  ymin = 0, ymax = img_h, interpolate = TRUE)
+        p_sp <- p_sp +
+          ggplot2::geom_point(ggplot2::aes(fill = .data$fill_plot, alpha = .data$alpha_plot),
+                              shape = 21, size = sp_size, stroke = 0, colour = "white") +
+          ggplot2::scale_fill_manual(values = fill_values, limits = lv, drop = FALSE, na.value = "grey80") +
+          ggplot2::scale_alpha_identity() +
+          ggplot2::scale_x_continuous(limits = xlim, expand = c(0, 0)) +
+          ggplot2::scale_y_reverse(limits = ylim, expand = c(0, 0)) +
+          ggplot2::coord_fixed() +
+          ggplot2::theme_void() +
+          ggplot2::theme(legend.position = "none", plot.margin = ggplot2::margin(4, 4, 4, 4))
+      } else {
+        p_sp <- p_sp +
+          ggplot2::geom_point(ggplot2::aes(fill = .data$fill_plot, alpha = .data$alpha_plot),
+                              shape = 21, size = sp_size, stroke = 0, colour = "white") +
+          ggplot2::scale_fill_manual(values = fill_values, limits = lv, drop = FALSE, na.value = "grey80") +
+          ggplot2::scale_alpha_identity() +
+          ggplot2::coord_fixed() +
+          ggplot2::theme_void() +
+          ggplot2::theme(legend.position = "none")
+      }
+    } else {
+      p_sp <- p_sp +
+        ggplot2::geom_point(ggplot2::aes(fill = .data$fill_plot, alpha = .data$alpha_plot),
+                            shape = 21, size = sp_size, stroke = 0, colour = "white") +
+        ggplot2::scale_fill_manual(values = fill_values, limits = lv, drop = FALSE, na.value = "grey80") +
+        ggplot2::scale_alpha_identity() +
+        ggplot2::scale_y_reverse() +
+        ggplot2::coord_fixed() +
+        ggplot2::theme(legend.position = "none")
+      if (isTRUE(input$SpatialLinkedAxes)) {
+        p_sp <- p_sp + ggplot2::theme_bw() + ggplot2::theme(legend.position = "none") +
+          ggplot2::labs(x = "x", y = "y")
+      } else {
+        p_sp <- p_sp + ggplot2::theme_void() + ggplot2::theme(legend.position = "none")
+      }
+      if (isTRUE(input$SpatialLinkedDarkBackground)) {
+        p_sp <- p_sp +
+          ggplot2::theme(panel.background = ggplot2::element_rect(fill = "black", colour = NA),
+                         plot.background = ggplot2::element_rect(fill = "black", colour = NA))
+      }
+    }
+    list(error = NULL, dim = p_dim, spatial = p_sp)
+  })
+
+  output$SpatialLinkedContent.UI <- renderUI({
+    obj <- data$obj
+    if (is.null(obj)) return(NULL)
+    if (!length(spatial_images(obj))) {
+      return(div(class = "se-empty-state",
+                 div(style = "max-width: 560px;",
+                     tags$strong("No spatial images found."),
+                     tags$p("This object has no entries in its images slot. Load a Visium, Visium HD, Xenium or Slide-seq object to use this page.",
+                            style = "margin: 6px 0 0 0; font-size: 12px;"))))
+    }
+    if (!length(spatial_linked_reductions())) {
+      return(div(class = "se-empty-state",
+                 div(style = "max-width: 560px;",
+                     tags$strong("No dimensionality reduction found."),
+                     tags$p("This page links a reduction (UMAP, t-SNE or PCA) with the tissue image. Run a reduction first or load an object that already has one.",
+                            style = "margin: 6px 0 0 0; font-size: 12px;"))))
+    }
+    tagList(
+      fluidRow(
+        column(6,
+               plotOutput("spatialLinkedDimPlot", height = "520px",
+                          brush = shiny::brushOpts(id = "dim_brush", delay = 150, delayType = "debounce", clip = TRUE, resetOnNew = FALSE),
+                          click = shiny::clickOpts(id = "dim_click", clip = TRUE),
+                          hover = shiny::hoverOpts(id = "dim_hover", delay = 100, delayType = "debounce", clip = TRUE, nullOutside = TRUE))),
+        column(6,
+               plotOutput("spatialLinkedSpatialPlot", height = "520px",
+                          brush = shiny::brushOpts(id = "sp_brush", delay = 150, delayType = "debounce", clip = TRUE, resetOnNew = FALSE),
+                          click = shiny::clickOpts(id = "sp_click", clip = TRUE),
+                          hover = shiny::hoverOpts(id = "sp_hover", delay = 100, delayType = "debounce", clip = TRUE, nullOutside = TRUE)))
+      ),
+      fluidRow(
+        column(7,
+               div(style = "margin-top: 8px;",
+                   tags$strong("Selection: "),
+                   textOutput("spatialLinkedSelectionSummary", inline = TRUE),
+                   div(style = "margin-top: 6px;", verbatimTextOutput("spatialLinkedInfo")))
+        ),
+        column(5,
+               div(style = "margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;",
+                   actionButton("SpatialLinkedReset", "Reset selection", class = "btn-default btn-action"),
+                   downloadButton("downloadSpatialLinkedSelection", "Download selected cells CSV", class = "btn-default btn-action"),
+                   downloadButton("downloadSpatialLinkedPdf", "Download current view PDF", class = "btn-default btn-action"))
+        )
+      )
+    )
+  })
+
+  output$spatialLinkedDimPlot <- renderPlot({
+    pl <- spatial_linked_plots()
+    if (!is.null(pl$error)) return(spatial_error_plot(pl$error))
+    pl$dim
+  })
+  output$spatialLinkedSpatialPlot <- renderPlot({
+    pl <- spatial_linked_plots()
+    if (!is.null(pl$error)) return(spatial_error_plot(pl$error))
+    pl$spatial
+  })
+
+  output$downloadSpatialLinkedSelection <- downloadHandler(
+    filename = function() "spatial_linked_selected_cells.csv",
+    content = function(file) {
+      prep <- spatial_linked_prep()
+      if (!is.null(prep$error)) {
+        utils::write.csv(data.frame(cell = character(0), group = character(0),
+                                    x = numeric(0), y = numeric(0),
+                                    dim1 = numeric(0), dim2 = numeric(0)),
+                         file, row.names = FALSE)
+        return(invisible(NULL))
+      }
+      sel <- prep$data$cell %in% spatial_linked_selected()
+      out <- data.frame(cell = prep$data$cell[sel], group = prep$data$group[sel],
+                        x = prep$data$sp_x[sel], y = prep$data$sp_y[sel],
+                        dim1 = prep$data$dp_x[sel], dim2 = prep$data$dp_y[sel],
+                        stringsAsFactors = FALSE)
+      names(out)[5:6] <- prep$dim_names
+      utils::write.csv(out, file, row.names = FALSE)
+    })
+
+  output$downloadSpatialLinkedPdf <- downloadHandler(
+    filename = function() "spatial_linked_plots.pdf",
+    content = function(file) {
+      pl <- spatial_linked_plots()
+      if (!is.null(pl$error)) {
+        grDevices::pdf(file)
+        grid::grid.newpage()
+        grid::grid.text(pl$error)
+        grDevices::dev.off()
+        return(invisible(NULL))
+      }
+      p <- tryCatch(patchwork::wrap_plots(pl$dim, pl$spatial, ncol = 2),
+                    error = function(e) pl$dim)
+      ggplot2::ggsave(file, p, width = 12, height = 6, units = "in", dpi = 150, limitsize = FALSE)
+    })
+
   ################################ Violin Plot
 
   # define slot Choice UI
@@ -1191,9 +2601,10 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
     slot_choices <- filter_slot(assay_info = data$assays_slots_options,
                                 assay_selected = input$VlnAssay,
                                 allowed_slots = assay_allowed_slots[['VlnAssay']])
+    if (!length(slot_choices)) return(NULL)
     selectInput("VlnSlot", "Slot:",
                 choices = slot_choices,
-                selected = ifelse('data' %in% slot_choices, 'data', slot_choices[1]))
+                selected = if ('data' %in% slot_choices) 'data' else slot_choices[1])
   })
 
   # refresh the parsed feature cache when the gene input or the loaded data changes
@@ -1956,9 +3367,10 @@ num_or(session$clientData$output_dotplot_width, 800) * num_or(input$DotPlotHWRat
     slot_choices <- filter_slot(assay_info = data$assays_slots_options,
                                 assay_selected = input$HeatmapAssay,
                                 allowed_slots = assay_allowed_slots[['HeatmapAssay']])
+    if (!length(slot_choices)) return(NULL)
     selectInput("HeatmapSlot", "Slot:",
                 choices = slot_choices,
-                selected = ifelse('scale.data' %in% slot_choices, 'scale.data', slot_choices[1]))
+                selected = if ('scale.data' %in% slot_choices) 'scale.data' else slot_choices[1])
   })
 
 
@@ -2387,9 +3799,10 @@ num_or(session$clientData$output_averagedheatmap_width, 800) * num_or(input$Aver
     slot_choices <- filter_slot(assay_info = data$assays_slots_options,
                                 assay_selected = input$RidgeplotAssay,
                                 allowed_slots = assay_allowed_slots[['RidgeplotAssay']])
+    if (!length(slot_choices)) return(NULL)
     selectInput("RidgeplotSlot", "Slot:",
                 choices = slot_choices,
-                selected = ifelse('data' %in% slot_choices, 'data', slot_choices[1])) # default use data slot
+                selected = if ('data' %in% slot_choices) 'data' else slot_choices[1]) # default use data slot
   })
 
   # refresh the parsed feature cache when the gene input or the loaded data changes
@@ -4721,6 +6134,7 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
     # per condition ("<condition>_p_val", "<condition>_pct.1", ...); matching by
     # pattern keeps a single formatter for all of them.
     p_cols <- intersect(unique(c("p_val", "p_val_adj", "max_pval", "minimump_p_val",
+                                 "MoransI_p_value",
                                  grep("_p_val$|_p_val_adj$", names(df), value = TRUE))),
                         names(df))
     fc_cols <- intersect(unique(c("avg_log2FC", "avg_logFC", "avg_diff",
@@ -4729,9 +6143,10 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
     pct_cols <- intersect(unique(c("pct.1", "pct.2",
                                    grep("_pct\\.1$|_pct\\.2$", names(df), value = TRUE))),
                            names(df))
+    svf_cols <- intersect(c("r.metric", "MoransI_observed"), names(df))
     # intersect() first: n_sample_* only exist in the sample-level table, and a
     # missing name would become an NA target and break DT's columnDefs.
-    num_targets <- match(intersect(unique(c(p_cols, fc_cols, pct_cols,
+    num_targets <- match(intersect(unique(c(p_cols, fc_cols, pct_cols, svf_cols,
                                              "n_sample_case", "n_sample_control")),
                                    names(df)), names(df)) - 1L
     # p-values carry their own renderer: three significant digits, scientific
@@ -4770,6 +6185,7 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
     # Fraction of cells / profiles expressing the gene: three decimals at most,
     # so "Profiles expressing (case)" no longer prints 0.666666666666667.
     data_res <- dt_round_plain(data_res, df, pct_cols)
+    data_res <- dt_round_plain(data_res, df, svf_cols)
     data_res
   }
 
@@ -5066,6 +6482,546 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
     external_links_ui(gene_of(conserved_filtered(), input$dataset_conserved_rows_selected),
                       if (is.null(input$conserved_species)) "human" else input$conserved_species,
                       if (is.null(input$conserved_featuretype)) "Symbol" else input$conserved_featuretype)
+  })
+
+  ################################ Spatially Variable Features (DEGs page)
+  # FindSpatiallyVariableFeatures() lives in its own analysis tab of the DEGs
+  # page. The computation always runs on a local copy of the assay and the
+  # result is stored here; the loaded Seurat object is never modified.
+  SpatialVF <- reactiveValues(table = NULL, run_info = NULL, meta = NULL)
+
+  # Show the three spatial pages and the Spatially Variable Features tabs only
+  # for objects that contain a supported spatial image. The UI hides them by
+  # default (body:not(.se-has-spatial)); this observer toggles the body class
+  # through the shared JS handler and moves off a hidden tab when a non-spatial
+  # object is loaded.
+  observe({
+    has <- isTRUE(spatial_available())
+    session$sendCustomMessage("se-spatial-availability", has)
+    if (!has) {
+      cur_degs <- isolate(input$tabset_degs)
+      if (!is.null(cur_degs) && length(cur_degs) == 1L &&
+          identical(as.character(cur_degs), "spatial_vf_tab")) {
+        try(updateTabsetPanel(session, "tabset_degs", selected = "Cluster Markers"), silent = TRUE)
+      }
+      cur_res <- isolate(input$DegsResultTabs)
+      if (!is.null(cur_res) && length(cur_res) == 1L &&
+          identical(as.character(cur_res), "spatial_vf")) {
+        try(updateTabsetPanel(session, "DegsResultTabs", selected = "degs_markers"), silent = TRUE)
+      }
+      if (!is.null(isolate(SpatialVF$table)) ||
+          !is.null(isolate(SpatialVF$run_info)) ||
+          !is.null(isolate(SpatialVF$meta))) {
+        SpatialVF$table <- NULL
+        SpatialVF$run_info <- NULL
+        SpatialVF$meta <- NULL
+      }
+    }
+  })
+
+  spatial_vf_method_label <- function(method) {
+    if (identical(method, "moransi")) "Moran's I" else "Mark variogram"
+  }
+
+  spatial_vf_slots_map <- reactive({
+    obj <- data$obj
+    if (is.null(obj)) return(list())
+    allowed <- assay_allowed_slots[['SpatialFeatureAssay']]
+    assays <- tryCatch(SeuratObject::Assays(obj), error = function(e) character(0))
+    out <- list()
+    for (a in assays) {
+      # Layers() lists the layers that actually hold data; slotNames() (used by
+      # prepare_assays_slots for v3 Assay objects) also lists empty scale.data.
+      ly <- tryCatch(as.character(SeuratObject::Layers(obj[[a]])),
+                     error = function(e) character(0))
+      ly <- allowed[allowed %in% ly]
+      if (length(ly)) out[[a]] <- ly
+    }
+    out
+  })
+
+  spatial_vf_assays_options <- reactive({
+    map <- spatial_vf_slots_map()
+    if (is.null(map) || !length(map)) return(character(0))
+    filter_assay(assay_info = map,
+                 allowed_slots = assay_allowed_slots[['SpatialFeatureAssay']])
+  })
+
+  # Default assay for the analysis: prefer an assay with VariableFeatures (so
+  # the default "Variable features" source works), keeping the image's own
+  # assay first for spatial images and the object's default assay first for FOV
+  # images. Falls back to the image's assay / default assay.
+  spatial_vf_preferred_assay <- function(obj, info, assays_options) {
+    img_assay <- if (!is.null(info) && !is.na(info$assay) && nzchar(info$assay)) info$assay else NULL
+    cand <- if (!is.null(info) && identical(info$kind, "spatial")) {
+      c(img_assay, data$assay_default)
+    } else {
+      c(data$assay_default, img_assay)
+    }
+    cand <- unique(cand[!is.na(cand) & nzchar(cand) & cand %in% assays_options])
+    for (a in cand) {
+      n_vf <- length(tryCatch(SeuratObject::VariableFeatures(obj[[a]]),
+                              error = function(e) character(0)))
+      if (n_vf > 0) return(a)
+    }
+    fallback <- if (!is.null(info) && identical(info$kind, "spatial") && !is.null(img_assay)) {
+      img_assay
+    } else data$assay_default
+    if (!is.null(fallback) && fallback %in% assays_options) return(fallback)
+    if (!is.null(img_assay) && img_assay %in% assays_options) return(img_assay)
+    if (!is.null(data$assay_default) && data$assay_default %in% assays_options) return(data$assay_default)
+    assays_options[1]
+  }
+
+  spatial_vf_image <- reactive({
+    obj <- data$obj
+    if (is.null(obj)) return(NULL)
+    imgs <- spatial_images(obj)
+    if (!length(imgs)) return(NULL)
+    cur <- input$SpatialVFImage
+    if (is.null(cur) || length(cur) != 1L || is.na(cur) || !nzchar(cur) ||
+        !(cur %in% imgs)) {
+      cur <- spatial_default_image(obj)
+    }
+    if (is.null(cur) || !length(cur) || is.na(cur) || !nzchar(cur)) return(NULL)
+    as.character(cur)[1]
+  })
+
+  spatial_vf_info <- reactive({
+    obj <- data$obj
+    info_img <- spatial_vf_image()
+    if (is.null(obj) || is.null(info_img)) return(NULL)
+    spatial_image_info(obj, info_img)
+  })
+
+  spatial_vf_coords <- reactive({
+    obj <- data$obj
+    info <- spatial_vf_info()
+    if (is.null(obj) || is.null(info)) return(list(error = "No spatial image is selected."))
+    spatial_svf_coords(obj, info)
+  })
+
+  # One reactive describing the current form state. The UI notes and the run
+  # handler both read it, so what is shown is what will be executed.
+  spatial_vf_plan <- reactive({
+    obj <- data$obj
+    if (is.null(obj)) return(list(error = "No object is loaded."))
+    imgs <- spatial_images(obj)
+    if (!length(imgs)) return(list(error = "This object has no spatial images, so spatially variable features cannot be computed."))
+    image <- spatial_vf_image()
+    info <- spatial_vf_info()
+    if (is.null(info)) return(list(error = "Please select a spatial image."))
+    map <- spatial_vf_slots_map()
+    assays_options <- spatial_vf_assays_options()
+    if (!length(assays_options)) {
+      return(list(error = "This object has no assay with an expression layer."))
+    }
+    assay <- input$SpatialVFAssay
+    if (is.null(assay) || length(assay) != 1L || is.na(assay) || !(assay %in% assays_options)) {
+      assay <- spatial_vf_preferred_assay(obj, info, assays_options)
+    }
+    slots <- filter_slot(assay_info = map, assay_selected = assay,
+                         allowed_slots = assay_allowed_slots[['SpatialFeatureAssay']])
+    layer <- input$SpatialVFLayer
+    if (is.null(layer) || length(layer) != 1L || is.na(layer) || !(layer %in% slots)) {
+      layer <- if ("scale.data" %in% slots) "scale.data" else if ("data" %in% slots) "data" else if (length(slots)) slots[1] else NULL
+    }
+    if (is.null(layer)) return(list(error = "The selected assay has no usable expression layer."))
+
+    source <- input$SpatialVFFeatureSource
+    if (is.null(source) || length(source) != 1L || !(source %in% c("variable", "custom", "all"))) {
+      source <- "variable"
+    }
+    top_n <- input$SpatialVFTopN
+    if (is.null(top_n)) top_n <- 100
+    feat <- spatial_svf_features(obj, assay, layer, source = source,
+                                 top_n = top_n, custom_text = input$SpatialVFCustomFeatures)
+    features <- if (is.null(feat$features)) character(0) else feat$features
+
+    deps_m <- spatial_svf_dependencies("moransi")
+    deps_v <- spatial_svf_dependencies("markvariogram")
+    avail <- c(if (deps_m$ok) "moransi", if (deps_v$ok) "markvariogram")
+    method <- input$SpatialVFMethod
+    if (is.null(method) || length(method) != 1L || !(method %in% avail)) {
+      method <- if (length(avail)) avail[1] else "moransi"
+    }
+    deps <- if (identical(method, "moransi")) deps_m else deps_v
+
+    coords <- spatial_vf_coords()
+    coords_error <- coords$error
+    layer_cells <- tryCatch(SeuratObject::Cells(obj[[assay]], layer = layer),
+                            error = function(e) character(0))
+    n_matched <- if (is.null(coords_error) && length(layer_cells)) {
+      length(intersect(coords$cells, layer_cells))
+    } else 0L
+
+    binned <- isTRUE(input$SpatialVFBin)
+    xc <- suppressWarnings(as.integer(input$SpatialVFXcuts))
+    yc <- suppressWarnings(as.integer(input$SpatialVFYcuts))
+    if (length(xc) != 1L || is.na(xc) || xc < 2L) xc <- 50L
+    if (length(yc) != 1L || is.na(yc) || yc < 2L) yc <- 50L
+    est <- spatial_svf_estimate(n_cells = n_matched, n_features = length(features),
+                                method = method,
+                                x.cuts = if (binned) xc else NULL,
+                                y.cuts = if (binned) yc else NULL)
+    r_metric <- suppressWarnings(as.numeric(input$SpatialVFRMetric))
+    if (length(r_metric) != 1L || is.na(r_metric) || !is.finite(r_metric) || r_metric <= 0) r_metric <- 5
+    nfeature_flag <- suppressWarnings(as.integer(input$SpatialVFTopFlag))
+    if (length(nfeature_flag) != 1L || is.na(nfeature_flag) || nfeature_flag < 1L) nfeature_flag <- 2000L
+
+    list(error = NULL, obj = obj, image = image, info = info,
+         assay = assay, layer = layer, slots = slots, assays_options = assays_options,
+         source = source, features = features,
+         feature_error = feat$error, missing = feat$missing,
+         feature_note = feat$note,
+         method = method, deps = deps,
+         coords = coords, coords_error = coords_error,
+         n_matched = n_matched, n_layer_cells = length(layer_cells),
+         binned = binned, x.cuts = if (binned) xc else NULL,
+         y.cuts = if (binned) yc else NULL, est = est,
+         r_metric = r_metric, nfeatures = nfeature_flag)
+  })
+
+  output$SpatialVFImage.UI <- renderUI({
+    obj <- data$obj
+    if (is.null(obj)) return(NULL)
+    imgs <- spatial_images(obj)
+    if (!length(imgs)) {
+      return(div(class = "se-note-box",
+                 p("This object has no spatial images, so spatially variable features cannot be computed.",
+                   class = "se-note-text")))
+    }
+    ch <- spatial_image_choices()
+    if (is.null(ch)) return(NULL)
+    selectInput("SpatialVFImage", "Image / FOV:",
+                choices = ch$choices, selected = spatial_vf_image())
+  })
+
+  output$SpatialVFAssay.UI <- renderUI({
+    assays_options <- spatial_vf_assays_options()
+    if (!length(assays_options)) {
+      return(div(class = "se-note-box",
+                 p("This object has no assay with an expression layer.",
+                   class = "se-note-text")))
+    }
+    info <- spatial_vf_info()
+    selected <- spatial_vf_preferred_assay(data$obj, info, assays_options)
+    selectInput("SpatialVFAssay", "Assay:", choices = assays_options, selected = selected)
+  })
+
+  output$SpatialVFAssayNote.UI <- renderUI({
+    info <- spatial_vf_info()
+    if (is.null(info) || !identical(info$kind, "spatial")) return(NULL)
+    sel <- input$SpatialVFAssay
+    if (is.null(sel) || length(sel) != 1L || is.na(sel) || is.na(info$assay) ||
+        !nzchar(info$assay) || identical(sel, info$assay)) return(NULL)
+    div(class = "se-note-box",
+        p(sprintf("The image '%s' belongs to assay '%s', and the two assays may not share cells. Only cells present in both are used; if the run reports that too few cells match, switch the assay back to '%s'.",
+                  info$name, info$assay, info$assay), class = "se-note-text"))
+  })
+
+  output$SpatialVFLayer.UI <- renderUI({
+    map <- spatial_vf_slots_map()
+    if (is.null(map) || !length(map)) return(NULL)
+    assays_options <- spatial_vf_assays_options()
+    assay <- input$SpatialVFAssay
+    if (is.null(assay) || length(assay) != 1L || is.na(assay) || !(assay %in% assays_options)) {
+      assay <- spatial_vf_preferred_assay(data$obj, spatial_vf_info(), assays_options)
+    }
+    if (is.null(assay)) return(NULL)
+    slots <- filter_slot(assay_info = map, assay_selected = assay,
+                         allowed_slots = assay_allowed_slots[['SpatialFeatureAssay']])
+    if (!length(slots)) {
+      return(div(class = "se-note-box",
+                 p("The selected assay has no usable expression layer.",
+                   class = "se-note-text")))
+    }
+    cur <- isolate(input$SpatialVFLayer)
+    selected <- if (!is.null(cur) && length(cur) == 1L && !is.na(cur) && cur %in% slots) {
+      cur
+    } else if ("scale.data" %in% slots) {
+      "scale.data"
+    } else if ("data" %in% slots) {
+      "data"
+    } else {
+      slots[1]
+    }
+    selectInput("SpatialVFLayer", "Layer:", choices = slots, selected = selected)
+  })
+
+  output$SpatialVFLayerNote.UI <- renderUI({
+    lyr <- input$SpatialVFLayer
+    if (is.null(lyr) || length(lyr) != 1L || is.na(lyr)) return(NULL)
+    if (identical(as.character(lyr), "counts")) {
+      return(div(class = "se-note-box",
+                 p("The counts layer is unnormalized, so spatial scores can be dominated by library size. Use data or scale.data when the assay has one.",
+                   class = "se-note-text")))
+    }
+    NULL
+  })
+
+  output$SpatialVFMethod.UI <- renderUI({
+    deps_m <- spatial_svf_dependencies("moransi")
+    deps_v <- spatial_svf_dependencies("markvariogram")
+    avail <- c(if (deps_m$ok) "moransi", if (deps_v$ok) "markvariogram")
+    if (!length(avail)) {
+      return(div(class = "se-note-box",
+                 p(paste0("Neither method can run: install Rfast2 or ape for Moran's I, ",
+                          "or spatstat.explore and spatstat.geom for the mark variogram."),
+                   class = "se-note-text")))
+    }
+    labels <- c(moransi = "Moran's I (spatial autocorrelation)",
+                markvariogram = "Mark variogram")
+    cur <- isolate(input$SpatialVFMethod)
+    if (is.null(cur) || length(cur) != 1L || !(cur %in% avail)) cur <- avail[1]
+    selectInput("SpatialVFMethod", "Method:",
+                choices = stats::setNames(avail, labels[avail]),
+                selected = cur)
+  })
+
+  output$SpatialVFMethodNote.UI <- renderUI({
+    m <- input$SpatialVFMethod
+    if (is.null(m) || length(m) != 1L || is.na(m) ||
+        !(m %in% c("moransi", "markvariogram"))) return(NULL)
+    dep <- spatial_svf_dependencies(m)
+    txt <- if (identical(m, "moransi")) {
+      "Moran's I measures global spatial autocorrelation (the vignette's recommended ranking). Features are ordered by p-value (ascending) and |Moran's I| (descending)."
+    } else {
+      "The mark variogram compares expression similarity with spatial distance. Features are ordered by r.metric (ascending; smaller = more spatially patterned)."
+    }
+    div(class = if (isTRUE(dep$ok)) "se-hint" else "se-note-box",
+        p(paste0(txt, " ", dep$message),
+          class = if (isTRUE(dep$ok)) "se-hint" else "se-note-text"))
+  })
+
+  output$SpatialVFFeatureNote.UI <- renderUI({
+    plan <- spatial_vf_plan()
+    if (is.null(plan) || !is.null(plan$error)) return(NULL)
+    if (!is.null(plan$feature_error)) {
+      return(div(class = "se-note-box",
+                 p(plan$feature_error, class = "se-note-text", style = "color:#92400E;")))
+    }
+    parts <- character(0)
+    parts <- c(parts, paste0("Using ", format(length(plan$features), big.mark = ","),
+                             " feature(s) from layer '", plan$layer, "'."))
+    if (length(plan$missing)) {
+      parts <- c(parts, paste0("Not found in layer (skipped): ",
+                               paste(utils::head(plan$missing, 8), collapse = ", "),
+                               if (length(plan$missing) > 8) " ..." else ""))
+    }
+    if (length(plan$feature_note)) parts <- c(parts, plan$feature_note)
+    div(class = "se-note-box",
+        lapply(parts, function(x) p(x, class = "se-note-text")))
+  })
+
+  output$SpatialVFEstimate.UI <- renderUI({
+    plan <- spatial_vf_plan()
+    if (is.null(plan)) return(NULL)
+    if (!is.null(plan$error)) {
+      return(div(class = "se-note-box", p(plan$error, class = "se-note-text")))
+    }
+    fmt <- function(x) format(x, big.mark = ",", trim = TRUE)
+    fmt_time <- function(s) {
+      if (!is.finite(s)) return("?")
+      if (s < 60) sprintf("%.1f s", s) else if (s < 3600) sprintf("%.1f min", s / 60) else sprintf("%.1f h", s / 3600)
+    }
+    msgs <- character(0)
+    warns <- character(0)
+    if (!is.null(plan$coords_error)) {
+      warns <- c(warns, plan$coords_error)
+    } else {
+      msgs <- c(msgs, sprintf("Image '%s' (%s): %s coordinates; %s cells in assay '%s' layer '%s'; %s matched.",
+                              plan$image, paste(plan$info$class, collapse = "/"),
+                              fmt(plan$coords$n_cells), fmt(plan$n_layer_cells),
+                              plan$assay, plan$layer, fmt(plan$n_matched)))
+    }
+    if (!is.null(plan$feature_error)) {
+      warns <- c(warns, plan$feature_error)
+    } else if (length(plan$features)) {
+      est <- plan$est
+      msgs <- c(msgs, sprintf("Features: %s | dense expression matrix ~%.2f GB.",
+                              fmt(length(plan$features)), est$mem_expr_gb))
+      if (isTRUE(plan$binned)) {
+        msgs <- c(msgs, sprintf("Grid %d x %d: up to %s bins; distance matrix <= %.2f GB.",
+                                plan$x.cuts, plan$y.cuts,
+                                fmt(plan$x.cuts * plan$y.cuts), est$mem_dist_gb))
+      } else {
+        msgs <- c(msgs, sprintf("Un-binned: distance matrix ~%.2f GB.", est$mem_dist_gb))
+      }
+      if (identical(plan$method, "markvariogram") && is.finite(est$time_mark_s)) {
+        msgs <- c(msgs, paste0("Estimated mark variogram time ~ ", fmt_time(est$time_mark_s), "."))
+      }
+      if (!isTRUE(plan$binned) && plan$n_matched > 12000L) {
+        warns <- c(warns, "More than 12,000 cells without binning is not allowed. Tick 'Average into a spatial grid' (e.g. 50 x 50) or choose a zoom/smaller image.")
+      }
+      if (isTRUE(plan$binned) && plan$x.cuts * plan$y.cuts > 10000L) {
+        warns <- c(warns, "The grid has more than 10,000 bins. Use a coarser grid (e.g. 50 x 50).")
+      }
+      if (is.finite(est$mem_expr_gb) && est$mem_expr_gb > 2) {
+        warns <- c(warns, "The dense expression matrix is above the 2 GB limit. Reduce the number of features or choose a smaller/zoom image.")
+      }
+    }
+    if (!isTRUE(plan$deps$ok)) warns <- c(warns, plan$deps$message)
+    if (length(plan$missing)) {
+      msgs <- c(msgs, paste0("Features not in the layer (will be skipped): ",
+                             paste(utils::head(plan$missing, 8), collapse = ", "),
+                             if (length(plan$missing) > 8) " ..." else ""))
+    }
+    if (length(plan$feature_note)) msgs <- c(msgs, plan$feature_note)
+    div(
+      if (length(msgs)) {
+        div(class = "se-hint", lapply(unique(msgs), function(x) tags$div(x)))
+      } else NULL,
+      if (length(warns)) {
+        div(class = "se-note-box",
+            style = "margin-top: 6px; background: #FFFBEB; border-color: #FDE68A;",
+            lapply(unique(warns), function(x)
+              p(x, class = "se-note-text", style = "color: #92400E;")))
+      } else NULL
+    )
+  })
+
+  observeEvent(input$SpatialVFRun, {
+    if (verbose) { message("SeuratExplorer: preparing SpatialVFRun...") }
+    plan <- spatial_vf_plan()
+    if (is.null(plan)) return(invisible(NULL))
+    if (!is.null(plan$error)) {
+      show_error("Cannot run spatially variable features", plan$error)
+      return(invisible(NULL))
+    }
+    if (!is.null(plan$coords_error)) {
+      show_error("Cannot read image coordinates", plan$coords_error)
+      return(invisible(NULL))
+    }
+    if (!is.null(plan$feature_error)) {
+      show_error("Choose features to test", plan$feature_error)
+      return(invisible(NULL))
+    }
+    if (!isTRUE(plan$deps$ok)) {
+      show_error("Method dependencies are missing", plan$deps$message)
+      return(invisible(NULL))
+    }
+    if (!length(plan$features)) {
+      show_error("Choose features to test", "No valid features were selected.")
+      return(invisible(NULL))
+    }
+    wait_modal("Finding spatially variable features",
+               detail = sprintf("Testing %s feature(s) on %s image cell(s)%s. This can take several minutes for large images; keep this tab open.",
+                                format(length(plan$features), big.mark = ","),
+                                format(plan$n_matched, big.mark = ","),
+                                if (isTRUE(plan$binned)) sprintf(" (grid %d x %d)", plan$x.cuts, plan$y.cuts) else ""),
+               note = "The computation runs on a local copy; the loaded object is not modified.")
+    res <- tryCatch(
+      spatial_svf_run(data$obj, image = plan$image, assay = plan$assay,
+                      layer = plan$layer, features = plan$features,
+                      method = plan$method, r.metric = plan$r_metric,
+                      x.cuts = plan$x.cuts, y.cuts = plan$y.cuts,
+                      nfeatures = plan$nfeatures, verbose = FALSE),
+      error = function(e) list(error = paste0("Unexpected error: ", conditionMessage(e)))
+    )
+    removeModal()
+    if (!is.null(res$error)) {
+      show_error("Spatially variable features failed", res$error)
+      return(invisible(NULL))
+    }
+    SpatialVF$table <- res$table
+    meta <- res
+    meta$table <- NULL
+    SpatialVF$meta <- meta
+    SpatialVF$run_info <- run_info_line(
+      paste0("Spatially variable features (", spatial_vf_method_label(res$params$method), ")"),
+      paste0(format(nrow(res$table), big.mark = ","), " features ranked"),
+      paste0("assay: ", res$params$assay, " | layer: ", res$params$layer,
+             " | image: ", res$params$image),
+      paste0("cells: ", format(res$n_cells, big.mark = ","),
+             if (!is.null(res$n_bins)) paste0(" -> grid bins: ", format(res$n_bins, big.mark = ",")) else NULL),
+      if (identical(res$params$method, "markvariogram")) paste0("r.metric: ", res$params$r.metric) else NULL,
+      paste0("runtime: ", round(res$elapsed, 1), " s"),
+      obj = data$obj
+    )
+    updateTabsetPanel(session, "DegsResultTabs", selected = "spatial_vf")
+  })
+
+  spatial_vf_column_dict <- function() {
+    r <- SpatialVF$meta$params$r.metric
+    r_lab <- if (!is.null(r) && length(r) == 1L && is.finite(r)) {
+      paste0("r.metric.", r)
+    } else "r.metric"
+    data.frame(
+      column = c("gene", "rank", "spatially.variable", "r.metric",
+                 "MoransI_observed", "MoransI_p_value"),
+      label = c("Feature", "Rank", "Spatially variable", "r.metric",
+                "Moran's I", "p-value"),
+      help = c("Feature symbol or name",
+               "Rank among tested features (1 = most spatially patterned)",
+               "Marked as spatially variable (top N flagged)",
+               "Mark variogram r.metric value (lower = more spatially patterned)",
+               "Observed Moran's I spatial autocorrelation",
+               "p-value of Moran's I"),
+      full = c(
+        "Feature (gene) name from the selected assay layer.",
+        "Rank of the feature among the features tested in this run; 1 is the most spatially patterned. For mark variogram lower r.metric ranks first; for Moran's I smaller p-value then larger |Moran's I| ranks first.",
+        paste0("TRUE for the top N ranked features (the 'Flag top N features as spatially variable' setting). ",
+               "All scored features still appear in the table with their rank."),
+        paste0("Mark variogram r.metric value read at r = ", r_lab,
+               " (image coordinate units). Lower values indicate stronger spatial patterning."),
+        "Observed global Moran's I spatial autocorrelation statistic.",
+        "p-value from the Moran's I test (smaller values indicate stronger evidence of spatial autocorrelation)."
+      ),
+      stringsAsFactors = FALSE
+    )
+  }
+
+  register_result("spatial_vf", function() SpatialVF$table,
+                  function() SpatialVF$run_info,
+                  spatial_vf_column_dict, "SpatiallyVariableFeatures",
+                  get_raw = function() SpatialVF$table,
+                  empty_title = "No spatially variable features",
+                  empty_text = "No feature could be scored across the image cells in the selected layer.",
+                  empty_hint = "Choose another assay/layer, check that the selected features are expressed, or enter other features.")
+
+  output$ExternalLinks_spatial_vf.UI <- renderUI({
+    external_links_ui(gene_of(SpatialVF$table, input$dataset_spatial_vf_rows_selected),
+                      if (is.null(input$spatial_vf_species)) "human" else input$spatial_vf_species,
+                      if (is.null(input$spatial_vf_featuretype)) "Symbol" else input$spatial_vf_featuretype)
+  })
+
+  output$SpatialVFNotes.UI <- renderUI({
+    meta <- SpatialVF$meta
+    if (is.null(meta)) return(NULL)
+    msgs <- character(0)
+    msgs <- c(msgs, paste0(
+      "Computed on a local copy of the assay; the loaded object (metadata, assay feature columns and commands) was not modified."))
+    if (isTRUE(meta$params$binned)) {
+      msgs <- c(msgs, sprintf(
+        "Expression was averaged into a %d x %d spatial grid before scoring (%s cells -> %s occupied bins). The ranking is at grid-bin resolution.",
+        meta$params$x.cuts, meta$params$y.cuts,
+        format(meta$n_cells, big.mark = ","), format(meta$n_bins, big.mark = ",")))
+    }
+    if (!is.null(meta$requested) && meta$requested > meta$computed) {
+      msgs <- c(msgs, sprintf("%s of %s requested features were scored; the rest were constant across cells or could not be scored.",
+                              format(meta$computed, big.mark = ","),
+                              format(meta$requested, big.mark = ",")))
+    }
+    if (length(meta$dropped)) {
+      msgs <- c(msgs, paste0("Unscored features: ",
+                             paste(utils::head(meta$dropped, 12), collapse = ", "),
+                             if (length(meta$dropped) > 12) paste0(" ... (+", length(meta$dropped) - 12, " more)") else ""))
+    }
+    if (length(meta$missing)) {
+      msgs <- c(msgs, paste0("Not found in layer: ",
+                             paste(utils::head(meta$missing, 12), collapse = ", "),
+                             if (length(meta$missing) > 12) paste0(" ... (+", length(meta$missing) - 12, " more)") else ""))
+    }
+    if (length(meta$warnings)) {
+      msgs <- c(msgs, paste0("Seurat notes: ", paste(unique(meta$warnings), collapse = "; ")))
+    }
+    div(style = paste0("margin: 0 0 12px 0; padding: 10px 12px; background: #EFF6FF;",
+                       " border: 1px solid #BFDBFE; border-radius: 6px;"),
+        div(style = "font-weight: 600; color: #1E40AF; margin-bottom: 4px;",
+            icon("circle-info"), " Notes for this run"),
+        tags$ul(style = "margin: 0 0 0 18px; padding: 0; color: #1E3A8A;",
+                lapply(msgs, function(m) tags$li(m))))
   })
 
   # Clusters that Seurat skipped, and any cluster whose test failed: reported
@@ -6143,9 +8099,10 @@ num_or(session$clientData$output_ridgeplot_width, 800) * num_or(input$RidgeplotH
     slot_choices <- filter_slot(assay_info = data$assays_slots_options,
                                 assay_selected = input$GeneclustersAssay,
                                 allowed_slots = assay_allowed_slots[['GeneclustersAssay']])
+    if (!length(slot_choices)) return(NULL)
     selectInput("geneclustersSlot", "Slot:",
                 choices = slot_choices,
-                selected = ifelse('data' %in% slot_choices, 'data', slot_choices[1])) # default use data slot
+                selected = if ('data' %in% slot_choices) 'data' else slot_choices[1]) # default use data slot
   })
 
   # Hint: available genes + numeric metadata columns

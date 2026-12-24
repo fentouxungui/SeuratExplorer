@@ -10,7 +10,7 @@
 <!-- badges: start -->
 
 [![](https://www.r-pkg.org/badges/version/SeuratExplorer)](https://cran.r-project.org/package=SeuratExplorer)
-[![](https://img.shields.io/badge/devel%20version-0.1.13-rossellhayes.svg)](https://github.com/fentouxungui/SeuratExplorer)
+[![](https://img.shields.io/badge/devel%20version-0.1.14-rossellhayes.svg)](https://github.com/fentouxungui/SeuratExplorer)
 [![](http://cranlogs.r-pkg.org/badges/grand-total/SeuratExplorer)](https://cran.r-project.org/package=SeuratExplorer)
 ![Badge](https://hitscounter.dev/api/hit?url=https%3A%2F%2Fgithub.com%2Ffentouxungui%2FSeuratExplorer&label=Visitor&icon=github&color=%23198754&message=&style=flat&tz=Asia%2FHong_Kong)
 [![](https://img.shields.io/github/languages/code-size/fentouxungui/SeuratExplorer.svg)](https://github.com/fentouxungui/SeuratExplorer)
@@ -63,14 +63,21 @@ Site](http://netinfo.nibs.ac.cn:666/SeuratExplorer/).
 
 - **No Coding Required**: Interactive point-and-click interface for all
   analyses
-- **Comprehensive Visualizations**: 8 plot types for exploring
-  single-cell data
+- **Comprehensive Visualizations**: 10+ plot pages for exploring
+  single-cell and spatial data
 - **Multi-Assay Support**: Works with scRNA-seq, scATAC-seq, spatial,
   and multi-omics data
+- **Spatial Transcriptomics (BETA)**: Visualize Visium / Visium HD /
+  Slide-seq spots and FOV-based imaging data (Xenium, MERSCOPE, CosMx,
+  CODEX, Atera) as **Spatial Cluster Plot**, **Spatial Feature Plot**
+  and **Linked Spatial Plot** views; find spatially patterned genes with
+  `FindSpatiallyVariableFeatures()` on the DEGs Analysis page. Spatial
+  pages and the Spatially Variable Features tab appear only when the
+  loaded object actually contains a supported spatial image
 - **Flexible Analysis**: Find cluster markers, conserved markers,
-  two-group DEGs (with optional covariates) and sample-level
-  (pseudobulk) DEGs, explore correlations, and summarize features
-  interactively
+  two-group DEGs (with optional covariates), sample-level (pseudobulk)
+  DEGs and spatially variable features, explore correlations, and
+  summarize features interactively
 - **Interactive Annotation**: Rename clusters, define
   gene-expression-based clusters, combine cluster annotations, and
   compute module scores (`AddModuleScore` or `AUCell`) — all from the
@@ -227,12 +234,23 @@ multiple data types, including:
 Different visualization features support different assay slots:
 
 - **Feature Plot**: Supports `counts`, `data`, `scale.data`
+- **Spatial Cluster Plot**: Uses the selected image and grouping column
+  (no expression layer required)
+- **Spatial Feature Plot**: Supports `counts`, `data`, `scale.data` on
+  the assay paired with the image
+- **Linked Spatial Plot**: Uses the image coordinates and any
+  dimensionality reduction (no expression layer required)
 - **Violin Plot**: Supports `counts`, `data`, `scale.data`
 - **Dot Plot**: Supports `data` slot
 - **Heatmap (Cell Level)**: Supports `data`, `scale.data`
 - **Heatmap (Group Level)**: Supports `data`
 - **Ridge Plot**: Supports `counts`, `data`, `scale.data`
-- **DEGs Analysis**: Supports `counts`, `data`
+- **DEGs Analysis** (Cluster Markers, Conserved Markers, Two-group DEGs,
+  Sample-level pseudobulk): Supports `counts`, `data`
+- **Spatially Variable Features** (DEGs Analysis tab): Supports any
+  non-empty layer of the selected assay (`counts`, `data`, `scale.data`;
+  `scale.data` preferred, then `data`, then `counts`); `counts` is
+  flagged as unnormalized
 - **Top Expressed Features**: Supports `counts`
 - **Feature Summary**: Supports `data`
 - **Feature Correlation**: Supports `data`
@@ -247,6 +265,14 @@ Different visualization features support different assay slots:
 
 - Supports data processed by `Seurat` V5 and older versions. Note: It
   may take some time to update older `Seurat` objects when loading data
+
+- Spatial menu entries (**Spatial Cluster Plot**, **Spatial Feature
+  Plot**, **Linked Spatial Plot**) and the **Spatially Variable
+  Features** tabs on the DEGs Analysis page are shown only when the
+  loaded object contains a supported spatial image (Visium, Visium HD,
+  Slide-seq, STARmap or FOV). Pure scRNA-seq objects hide them
+  automatically; switching to a non-spatial object clears stale SVF
+  results and moves off hidden tabs
 
 - Includes a **Download and Run a demo data** button: the demo dataset
   (~74 MB) is downloaded once, cached locally, and then loaded
@@ -341,6 +367,77 @@ Different visualization features support different assay slots:
 **Example plots:**
 
 <img src="./inst/extdata/www/featureplot-1.png" alt="" width="100%" /><img src="./inst/extdata/www/featureplot-2.png" alt="" width="100%" /><img src="./inst/extdata/www/featureplot-3.png" alt="" width="100%" />
+
+### Spatial Cluster Plot (BETA)
+
+- Shown only when the loaded object contains a supported spatial image
+  (Visium, Visium HD, Slide-seq, STARmap or FOV-based imaging data such
+  as Xenium); pure scRNA-seq objects hide the spatial menu entries
+  automatically
+- Uses `SpatialDimPlot()` for Visium / Visium HD / Slide-seq / STARmap
+  images and `ImageDimPlot()` for FOV images (Xenium, MERSCOPE, CosMx,
+  CODEX, Atera)
+- **Image / FOV** selector lists every image in the object with its
+  class and coordinate count (e.g. 8 µm bins vs. cell polygons in Visium
+  HD, or `fov` vs. `zoom` in Xenium). The image’s own assay is paired
+  automatically for feature plots; for cluster plots the selected
+  grouping column is used
+- **Clusters**: colour spots/cells by the current identities or any
+  categorical metadata column; **Highlight clusters** keeps the selected
+  groups in their own colours and draws every other spot/cell in light
+  grey; optional cluster labels with adjustable size and repulsion
+- **Tissue coordinates**: image scale (`lowres` / `hires`, matched
+  automatically to the stored tissue image), spot / cell point size,
+  border width, opacity, crop, tissue image opacity, and **Draw cell
+  segmentations** for Visium HD polygon images
+- **FOV controls**: centroid size, dark background, axes, fixed aspect
+  ratio, `flip_xy`, boundary layers (centroids and/or segmentations,
+  with **Overlay multiple boundaries**), border colour/width, and
+  optional **Molecules** overlay (genes from the image’s molecule layer,
+  per-gene sampling, size, opacity, custom colours)
+- Visium images whose stored `spot` scale factor is invalid (for example
+  equal to the `hires`/`lowres` scale factor) are detected; the spot
+  size is corrected for display and a note warns about the affected
+  image without modifying the object
+- Legend toggle, automatic or fixed plot size, and WYSIWYG PDF download;
+  settings shared with **Spatial Feature Plot** so switching pages keeps
+  the current image and plot options
+
+### Spatial Feature Plot (BETA)
+
+- Shown only for objects with a supported spatial image; uses
+  `SpatialFeaturePlot()` for Visium-style images and
+  `ImageFeaturePlot()` for FOV images
+- Supports simultaneous display of multiple genes; only layers that
+  actually exist in the selected assay are offered (`scale.data`
+  preferred, then `data`, then `counts`); gene names are checked against
+  the selected assay
+- Supports minimum/maximum expression cutoffs (percentile), low/high
+  expression colours, cluster labels and label sizing, spot/cell point
+  size, stroke, opacity, crop, image scale and tissue image opacity,
+  plus the same FOV controls as Spatial Cluster Plot
+- On FOV images, **Blend** shows co-expression of exactly two genes with
+  a blend threshold and three colours (double negative, feature 1,
+  feature 2)
+- Same shared settings, image selector and PDF download as **Spatial
+  Cluster Plot**; each page keeps its own plot output, cache and PDF
+  filename
+
+### Linked Spatial Plot (BETA)
+
+- A built-in linked view of a dimensionality reduction (UMAP, t-SNE,
+  PCA, etc.) and the tissue image; appears only for objects with a
+  supported spatial image **and** at least one dimensionality reduction
+- Brush a region in either panel or click a point to select cells
+  matching a whole group; the same cells are highlighted in both panels
+  and the other points can be faded or drawn in grey
+- Hover shows the cell id and group; **Reset selection** clears both
+  panels; selected cells can be downloaded as CSV (cell, group, spatial
+  x/y, reduction coordinates) and the current view as PDF
+- Tissue-image background for Visium-style images (with optional crop)
+  and FOV centroid view for imaging data (optional axes, dark
+  background, point sizes); selection stays consistent when switching
+  the image, reduction, dimensions or grouping column
 
 ### Violin Plot
 
@@ -593,7 +690,7 @@ patiently for results to complete. **Important**: Save your results
 before starting a new analysis, as previous results will be overwritten.
 Results can be downloaded in `csv` or `xlsx` format.
 
-#### Four tabs, four questions
+#### Five tabs, five questions
 
 - **Cluster Markers**: `FindMarkers` for every cluster against the rest
   of the dataset. Processes one cluster at a time, with a progress bar,
@@ -633,13 +730,39 @@ Results can be downloaded in `csv` or `xlsx` format.
   values. Comparisons run one at a time and the run can be cancelled
   after the current one.
 
+- **Spatially Variable Features (BETA)**: available only when the loaded
+  object contains a supported spatial image (see **Spatial Cluster
+  Plot**). Uses Seurat `FindSpatiallyVariableFeatures()` to rank
+  genes/features by spatial patterning on the tissue image, independent
+  of cluster groups. Choose the **Image / FOV** (FOV images always use
+  the centroids boundary), **Assay** and **Layer**, then features from
+  the assay’s `VariableFeatures` (top N), a custom feature list, or all
+  features of the layer (capped at 2,000). Methods: **Moran’s I**
+  (`moransi`, requires `Rfast2` or `ape`; ranked by p-value then
+  `|Moran's I|`) or **Mark variogram** (`markvariogram`, requires
+  `spatstat.explore` and `spatstat.geom`; ranked by `r.metric`
+  ascending). Optional grid binning averages expression and coordinates
+  over an `x.cuts x y.cuts` grid (default 50 x 50, at most 10,000 bins);
+  an un-binned limit of 12,000 cells and a 2 GB dense-matrix limit
+  protect large objects such as Visium HD and full Xenium. The
+  calculation runs on a local copy of the assay (cached `markvariogram`
+  results and old result columns are cleared first, so the loaded object
+  is not modified). A matching result tab shows feature, rank,
+  spatially-variable flag and method columns (`r.metric` or
+  `MoransI_observed` / `MoransI_p_value`) with provenance, column guide,
+  CSV/Excel export, external gene links and per-run notes (binning,
+  dropped features, Seurat warnings).
+
 The two-group comparison runs as a single blocking step and cannot be
 interrupted once started.
 
 #### Custom parameters
 
 Before running the analysis you can adjust the following parameters (in
-the **Custom Parameters** tab). They are shared by all four tabs:
+the **Custom Parameters** tab). They are shared by the four
+differential-expression tabs (Cluster Markers, Conserved Markers,
+Two-group DEGs, Sample-level pseudobulk); Spatially Variable Features
+uses its own image/assay/layer/method settings:
 
 - **logFC threshold**: minimum log fold-change (default `0.1`)
 - **Test Use**: `wilcox`, `wilcox_limma`, `t`, `negbinom`, `poisson`,
@@ -694,7 +817,8 @@ provided based on the selected feature type (Symbol, Ensembl ID, or
 Entrez ID).
 
 - Supports switching between assays containing any of the following
-  slots: `counts`, `data`
+  slots: `counts`, `data` (the Spatially Variable Features tab also
+  offers `scale.data` when present)
 
 **Screen shots:**
 
@@ -955,8 +1079,16 @@ user-defined cutoffs.
     define expression intervals.
 3.  Edit the group names in the classification table, then click
     **Check** to validate names.
-4.  Click **Submit** to add a new factor column (named `<gene>_cluster`)
-    to the cell metadata.
+4.  Set the **Output column name** (defaults to `<gene>_cluster`;
+    letters, numbers and underscore only), then click **Submit** to add
+    a new factor column to the cell metadata.
+
+Re-running the same gene is supported: to update an annotation that
+already exists, tick **Replace existing column if the name is already in
+use** before **Check**; a different output column name can also be used
+to keep several classifications of the same gene. Changing the gene,
+cutoffs or table names clears the previous Check result, so **Check**
+must be run again before **Submit**.
 
 - Supports switching between assays containing the `counts` or `data`
   slots
@@ -1203,6 +1335,21 @@ palettes for custom visualizations.
 - [shinydashboard](https://rstudio.github.io/shinydashboard/): Create
   dashboards with Shiny. SeuratExplorer uses this for its admin-style
   interface.
+
+### Optional spatial analysis packages
+
+Only needed for the **Spatially Variable Features** tab; the UI checks
+them at run time and disables a method whose packages are missing.
+
+- **Moran’s I (`moransi`)**: `Rfast2` (faster, recommended) or `ape`
+  (one of them is required)
+- **Mark variogram (`markvariogram`)**: `spatstat.explore` and
+  `spatstat.geom`
+
+``` r
+install.packages(c("Rfast2", "ape"))                 # Moran's I
+install.packages(c("spatstat.explore", "spatstat.geom")) # Mark variogram
+```
 
 ### Related Projects
 
