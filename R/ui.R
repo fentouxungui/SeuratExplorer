@@ -556,21 +556,21 @@ param_option_hints_js <- function(option_hints) {
   paste0("{", paste0(parts, collapse = ","), "}")
 }
 
-# ---- Spatial Plot UI helpers shared by the Cluster and Feature pages ----
-# Both pages get the same shared controls with page-prefixed IDs
-# (SpatialCluster* / SpatialFeature*); server-side observers keep the two
-# copies in sync through spatial_shared.
+# ---- Spatial Plot UI helpers for the Cluster and Feature pages ----
+# The pages use the same control layout with page-prefixed IDs
+# (SpatialCluster* / SpatialFeature*), but each page keeps its own values and
+# state independently.
 
 spatial_ui_points <- function(prefix) {
   id <- function(s) paste0(prefix, s)
   param_subgroup(
     "Points",
     conditionalPanel(
-      condition = "output.spatial_image_kind == 'fov'",
+      condition = paste0("output.", prefix, "ImageKind == 'fov'"),
       sliderInput(id("CellSize"), label = "Cell size:", min = 0.05, max = 5, value = 0.5, step = 0.05)
     ),
     conditionalPanel(
-      condition = "output.spatial_image_kind != 'fov'",
+      condition = paste0("output.", prefix, "ImageKind != 'fov'"),
       sliderInput(id("PointSize"), label = "Spot size (pt.size.factor):", min = 0.05, max = 30, value = 1.6, step = 0.05),
       sliderInput(id("Stroke"), label = "Spot border width (0 = none):", min = 0, max = 2, value = 0, step = 0.05)
     ),
@@ -584,16 +584,16 @@ spatial_ui_tissue <- function(prefix) {
   param_subgroup(
     "Tissue image & boundaries",
     conditionalPanel(
-      condition = "output.spatial_image_kind != 'fov'",
+      condition = paste0("output.", prefix, "ImageKind != 'fov'"),
       sliderInput(id("ImageOpacity"), label = "Tissue image opacity:", min = 0, max = 1, value = 1, step = 0.05),
       withSpinner(uiOutput(id("ImageScale.UI")), proxy.height = "10px"),
       conditionalPanel(
-        condition = "output.spatial_has_segmentations == true",
+        condition = paste0("output.", prefix, "HasSegmentations == true"),
         checkboxInput(id("Segmentations"), label = "Draw cell segmentations (polygons)", FALSE)
       )
     ),
     conditionalPanel(
-      condition = "output.spatial_image_kind == 'fov'",
+      condition = paste0("output.", prefix, "ImageKind == 'fov'"),
       checkboxInput(id("DarkBackground"), label = "Dark background", TRUE),
       checkboxInput(id("Axes"), label = "Show axes", FALSE),
       checkboxInput(id("CoordFixed"), label = "Fixed aspect ratio", TRUE),
@@ -611,7 +611,7 @@ spatial_ui_tissue <- function(prefix) {
 spatial_ui_cells_shown <- function(prefix) {
   id <- function(s) paste0(prefix, s)
   conditionalPanel(
-    condition = "output.spatial_image_kind == 'fov'",
+    condition = paste0("output.", prefix, "ImageKind == 'fov'"),
     param_subgroup(
       "Cells shown (FOV only)",
       withSpinner(uiOutput(id("CellFilterColumn.UI")), proxy.height = "10px"),
@@ -631,11 +631,11 @@ spatial_ui_legend <- function(prefix, blend_aware = FALSE) {
     param_subgroup(
       "Legend",
       conditionalPanel(
-        condition = paste0("!(output.spatial_image_kind == 'fov' && input.", id("Blend"), " == true)"),
+        condition = paste0("!(output.", prefix, "ImageKind == 'fov' && input.", id("Blend"), " == true)"),
         checkboxInput(id("ShowLegend"), label = "Show legend", TRUE)
       ),
       conditionalPanel(
-        condition = paste0("output.spatial_image_kind == 'fov' && input.", id("Blend"), " == true"),
+        condition = paste0("output.", prefix, "ImageKind == 'fov' && input.", id("Blend"), " == true"),
         p("The blend colour key panel is always drawn by Seurat and cannot be hidden.",
           style = "font-size: 11px; color: #5C636A; margin: 4px 0 0 0;")
       )
@@ -740,7 +740,7 @@ spatial_linked_ui <- function() {
                 withSpinner(uiOutput("SpatialLinkedImage.UI"), proxy.height = "10px"),
                 uiOutput("SpatialLinkedInfoNote.UI"),
                 conditionalPanel(
-                  condition = "output.spatial_image_kind != 'fov'",
+                  condition = "output.SpatialLinkedImageKind != 'fov'",
                   withSpinner(uiOutput("SpatialLinkedImageScale.UI"), proxy.height = "10px")
                 ),
                 withSpinner(uiOutput("SpatialLinkedGroup.UI"), proxy.height = "10px")
@@ -758,14 +758,14 @@ spatial_linked_ui <- function() {
                   checkboxInput("SpatialLinkedShowLegend", "Show group legend", TRUE)
                 ),
                 conditionalPanel(
-                  condition = "output.spatial_image_kind != 'fov'",
+                  condition = "output.SpatialLinkedImageKind != 'fov'",
                   param_subgroup(
                     "Tissue image",
                     checkboxInput("SpatialLinkedCrop", "Crop spatial panel to spots", TRUE)
                   )
                 ),
                 conditionalPanel(
-                  condition = "output.spatial_image_kind == 'fov'",
+                  condition = "output.SpatialLinkedImageKind == 'fov'",
                   param_subgroup(
                     "FOV appearance",
                     checkboxInput("SpatialLinkedAxes", "Show axes", FALSE),
@@ -995,7 +995,7 @@ explorer_body_ui <- function(tab_list){
   spatial_cluster_options_ui <- tagList(
     spatial_ui_points("SpatialCluster"),
     conditionalPanel(
-      condition = "output.spatial_image_kind != 'fov'",
+      condition = "output.SpatialClusterImageKind != 'fov'",
       param_subgroup(
         "Labels",
         checkboxInput("SpatialClusterShowLabel", label = "Show group labels", FALSE),
@@ -1014,7 +1014,7 @@ explorer_body_ui <- function(tab_list){
     ),
     spatial_ui_tissue("SpatialCluster"),
     conditionalPanel(
-      condition = "output.spatial_image_kind == 'fov' && output.spatial_has_molecules == true",
+      condition = "output.SpatialClusterImageKind == 'fov' && output.SpatialClusterHasMolecules == true",
       param_subgroup(
         "Molecules (FOV only)",
         textAreaInput("SpatialClusterMolecules", "Molecules (one gene per line):", value = "", height = '60px', resize = "vertical"),
@@ -1054,7 +1054,7 @@ explorer_body_ui <- function(tab_list){
       sliderInput("SpatialFeatureMinCutoff", label = "Min expression cutoff (%):", min = 0, max = 100, value = 0),
       sliderInput("SpatialFeatureMaxCutoff", label = "Max expression cutoff (%):", min = 0, max = 100, value = 100),
       conditionalPanel(
-        condition = "output.spatial_image_kind == 'fov'",
+        condition = "output.SpatialFeatureImageKind == 'fov'",
         checkboxInput("SpatialFeatureBlend", label = "Blend two features (co-expression)", FALSE),
         conditionalPanel(
           condition = "input.SpatialFeatureBlend != true",

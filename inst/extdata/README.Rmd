@@ -293,7 +293,7 @@ if(for_github){
 - **Tissue coordinates**: image scale (`lowres` / `hires`, matched automatically to the stored tissue image), spot / cell point size, border width, opacity, crop, tissue image opacity, and **Draw cell segmentations** for Visium HD polygon images
 - **FOV controls**: centroid size, dark background, axes, fixed aspect ratio, `flip_xy`, boundary layers (centroids and/or segmentations, with **Overlay multiple boundaries**), border colour/width, and optional **Molecules** overlay (genes from the image's molecule layer, per-gene sampling, size, opacity, custom colours)
 - Visium images whose stored `spot` scale factor is invalid (for example equal to the `hires`/`lowres` scale factor) are detected; the spot size is corrected for display and a note warns about the affected image without modifying the object
-- Legend toggle, automatic or fixed plot size, and WYSIWYG PDF download; settings shared with **Spatial Feature Plot** so switching pages keeps the current image and plot options
+- Legend toggle, automatic or fixed plot size, and WYSIWYG PDF download; this page keeps its own image, appearance and canvas settings independently from **Spatial Feature Plot** and **Linked Spatial Plot**
 
 ### Spatial Feature Plot (BETA)
 
@@ -301,14 +301,14 @@ if(for_github){
 - Supports simultaneous display of multiple genes; only layers that actually exist in the selected assay are offered (`scale.data` preferred, then `data`, then `counts`); gene names are checked against the selected assay
 - Supports minimum/maximum expression cutoffs (percentile), low/high expression colours, cluster labels and label sizing, spot/cell point size, stroke, opacity, crop, image scale and tissue image opacity, plus the same FOV controls as Spatial Cluster Plot
 - On FOV images, **Blend** shows co-expression of exactly two genes with a blend threshold and three colours (double negative, feature 1, feature 2)
-- Same shared settings, image selector and PDF download as **Spatial Cluster Plot**; each page keeps its own plot output, cache and PDF filename
+- Has its own image selector, appearance controls and PDF download; changing settings on **Spatial Cluster Plot** or **Linked Spatial Plot** does not affect this page (each page keeps its own state, cache and PDF filename)
 
 ### Linked Spatial Plot (BETA)
 
 - A built-in linked view of a dimensionality reduction (UMAP, t-SNE, PCA, etc.) and the tissue image; appears only for objects with a supported spatial image **and** at least one dimensionality reduction
 - Brush a region in either panel or click a point to select cells matching a whole group; the same cells are highlighted in both panels and the other points can be faded or drawn in grey
 - Hover shows the cell id and group; **Reset selection** clears both panels; selected cells can be downloaded as CSV (cell, group, spatial x/y, reduction coordinates) and the current view as PDF
-- Tissue-image background for Visium-style images (with optional crop) and FOV centroid view for imaging data (optional axes, dark background, point sizes); selection stays consistent when switching the image, reduction, dimensions or grouping column
+- Tissue-image background for Visium-style images (with optional crop) and FOV centroid view for imaging data (optional axes, dark background, point sizes); uses its own Image / FOV selector and keeps its settings independent from the Cluster and Feature spatial pages; selection stays consistent when switching the image, reduction, dimensions or grouping column
 
 ### Violin Plot
 

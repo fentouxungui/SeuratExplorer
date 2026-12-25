@@ -17,12 +17,12 @@
   downloaded as CSV (current view as PDF). Works with Visium images (tissue
   background) and FOV images (cell centroids) without `miniUI` / `runGadget` or
   Seurat internal plotting functions.
-* Shared settings (Image / FOV, FOV cell filter, boundaries / overlap, point
-  style, FOV appearance, legend, canvas) are kept in a shared state and synced
-  between both pages with page-prefixed input IDs (`SpatialCluster*` /
-  `SpatialFeature*`), so switching pages keeps the current image and plot
-  settings. Each page has its own plot output, cache key and PDF file
-  (`spatialclusterplot.pdf` / `spatialfeatureplot.pdf`).
+* Each spatial page (Spatial Cluster Plot, Spatial Feature Plot, Linked
+  Spatial Plot) keeps its own settings independently: Image / FOV, FOV cell
+  filter, boundaries / overlap, point style, FOV appearance, legend and canvas
+  are not copied between pages, so changing a control on one page cannot
+  update or re-render another page. Each page has its own plot output, cache
+  key and PDF file (`spatialclusterplot.pdf` / `spatialfeatureplot.pdf`).
 * An **Image / FOV** selector lists every image in the object with its class
   and coordinate count (e.g. `slice1.008um` vs `slice1.polygons` of a Visium HD
   object, or `fov` vs `zoom` FOVs). The image's own assay is paired
@@ -474,6 +474,21 @@ place and are used by every tab.
   SeuratExplorerServer receives the same behaviour.
 
 ## Bug fixes
+
+* Switching from a dataset whose selected reduction is absent in the newly
+  loaded object (e.g. the demo data, which defaults to t-SNE, followed by a
+  Visium / Xenium object that only has `pca` and `umap`) no longer prints
+  "Error in [[: 'tsne' not found in this Seurat object". The DimPlot page now
+  validates the selected reduction against the loaded object and falls back to
+  the object's default / first reduction while the selector is being rebuilt
+  (the same guard already used by the FeaturePlot page), and the Rename /
+  Reorder Clusters previews share it. The DimPlot / FeaturePlot split selectors
+  likewise ignore a stale split column from the previous object.
+* Spatial Cluster Plot, Spatial Feature Plot and Linked Spatial Plot no longer
+  share settings. The old cross-page mirroring could bounce values between the
+  two copies of a control (`Cell size` 0.35 <-> 1.1, and similarly other
+  sliders/checkboxes/selects), causing continuous plot re-rendering; each page
+  now reads and stores only its own controls and its own Image / FOV selection.
 
 * The Linked Spatial Plot no longer errors during startup when
   `SpatialLinkedDim1/2` have not been rendered yet (the dimension inputs are
