@@ -1,6 +1,6 @@
 Package: SeuratExplorer
 Title: An 'Shiny' App for Exploring scRNA-seq Data Processed in 'Seurat'
-Version: 0.1.13
+Version: 0.1.14
 Authors@R: 
   person("Yongchao", "Zhang", , "zhangyongchao@nibs.ac.cn", role = c("aut", "cre"),
            comment = c("https://github.com/fentouxungui"))
@@ -55,7 +55,11 @@ Suggests:
     Polychrome,
     pals,
     reticulate,
-    metap
+    metap,
+    ape,
+    Rfast2,
+    spatstat.explore,
+    spatstat.geom
 Remotes:
     bioc::release/ComplexHeatmap,
     bioc::release/MAST,
