@@ -2144,6 +2144,9 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
     emb <- tryCatch(SeuratObject::Embeddings(obj[[red]]), error = function(e) NULL)
     if (is.null(emb) || ncol(emb) < 1L) return(NULL)
     n <- ncol(emb)
+    # 2-D embeddings (UMAP, t-SNE, ...) always plot Dim 1 vs Dim 2, so the
+    # axis selectors are only useful for reductions with more dimensions (PCA).
+    if (n <= 2L) return(NULL)
     choices <- stats::setNames(as.character(seq_len(n)), colnames(emb))
     cur1 <- isolate(input$SpatialLinkedDim1)
     cur2 <- isolate(input$SpatialLinkedDim2)
@@ -2182,6 +2185,17 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
     }
   })
 
+  # Effective flip_xy for the Linked spatial panel (FOV images only, like the
+  # other spatial pages): "true" / "false" override; "default" follows Seurat's
+  # orientation rule (FOVs whose coords_x_orientation slot is "vertical").
+  spatial_linked_flip_xy <- function(info) {
+    val <- input$SpatialLinkedFlipXY
+    if (is.null(val) || length(val) != 1L || is.na(val) || !nzchar(val)) val <- "default"
+    if (identical(val, "true") || isTRUE(val)) return(TRUE)
+    if (identical(val, "false") || identical(val, FALSE)) return(FALSE)
+    isTRUE(identical(info$orientation, "vertical"))
+  }
+
   spatial_linked_prep <- reactive({
     obj <- data$obj
     if (is.null(obj)) return(list(error = "No object loaded."))
@@ -2197,8 +2211,16 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
     }
     dim1 <- suppressWarnings(as.integer(input$SpatialLinkedDim1))
     dim2 <- suppressWarnings(as.integer(input$SpatialLinkedDim2))
-    if (length(dim1) != 1L || is.na(dim1) || dim1 < 1L || dim1 > ncol(emb)) dim1 <- 1L
-    if (length(dim2) != 1L || is.na(dim2) || dim2 < 1L || dim2 > ncol(emb)) dim2 <- min(2L, ncol(emb))
+    if (ncol(emb) <= 2L) {
+      # No axis selectors are shown for 2-D embeddings; always use Dim 1 vs 2
+      # so stale selections from a previously loaded multi-dim reduction
+      # cannot leak in.
+      dim1 <- 1L
+      dim2 <- 2L
+    } else {
+      if (length(dim1) != 1L || is.na(dim1) || dim1 < 1L || dim1 > ncol(emb)) dim1 <- 1L
+      if (length(dim2) != 1L || is.na(dim2) || dim2 < 1L || dim2 > ncol(emb)) dim2 <- 2L
+    }
 
     img <- tryCatch(obj[[info$name]], error = function(e) NULL)
     if (is.null(img)) return(list(error = "The selected image was not found in the object."))
@@ -2272,7 +2294,7 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
          reduction = red, dim1 = dim1, dim2 = dim2,
          dim_names = colnames(emb)[c(dim1, dim2)],
          group_col = group_col, levels = lv_present, palette = palette,
-         sp_y_min = min(plot_data$sp_y), sp_y_max = max(plot_data$sp_y),
+         flip_xy = identical(info$kind, "fov") && spatial_linked_flip_xy(info),
          n_total = nrow(plot_data))
   })
 
@@ -2290,9 +2312,12 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
     try(session$resetBrush("sp_brush"), silent = TRUE)
   })
 
-  spatial_linked_flip_y <- function(pt, sp_y_min, sp_y_max) {
-    if (!is.null(pt$y)) pt$y <- sp_y_max - (pt$y - sp_y_min)
-    pt
+  # The spatial panel plots x = sp_x, y = sp_y normally and x = sp_y,
+  # y = sp_x when flip_xy is active. Shiny reports interaction coordinates in
+  # the data space of the drawn axes, so the variable names simply follow the
+  # mapping instead of transforming the coordinates.
+  spatial_linked_spatial_vars <- function(prep) {
+    if (isTRUE(prep$flip_xy)) c("sp_y", "sp_x") else c("sp_x", "sp_y")
   }
   spatial_linked_group_selection <- function(prep, cell) {
     grp <- prep$data$group[match(cell, prep$data$cell)]
@@ -2319,12 +2344,16 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
     if (is.null(b) || is.null(b$xmin) || is.null(b$xmax) || is.null(b$ymin) || is.null(b$ymax)) return()
     prep <- spatial_linked_prep()
     if (!is.null(prep$error)) return()
-    b <- spatial_linked_flip_y(b, prep$sp_y_min, prep$sp_y_max)
-    lo <- min(b$ymin, b$ymax); hi <- max(b$ymin, b$ymax)
-    b$ymin <- lo; b$ymax <- hi
-    # Recompute after normalisation so the smaller value is in ymin.
+    sp_vars <- spatial_linked_spatial_vars(prep)
+    bx <- sort(c(b$xmin, b$xmax))
+    by <- sort(c(b$ymin, b$ymax))
+    b$xmin <- bx[1]
+    b$xmax <- bx[2]
+    b$ymin <- by[1]
+    b$ymax <- by[2]
     sel <- tryCatch(
-      shiny::brushedPoints(prep$data, b, allRows = TRUE, xvar = "sp_x", yvar = "sp_y")$selected_,
+      shiny::brushedPoints(prep$data, b, allRows = TRUE,
+                           xvar = sp_vars[1], yvar = sp_vars[2])$selected_,
       error = function(e) logical(0)
     )
     if (!length(sel)) return()
@@ -2352,9 +2381,10 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
     if (is.null(pt) || is.null(pt$x) || is.null(pt$y)) return()
     prep <- spatial_linked_prep()
     if (!is.null(prep$error)) return()
-    pt <- spatial_linked_flip_y(pt, prep$sp_y_min, prep$sp_y_max)
+    sp_vars <- spatial_linked_spatial_vars(prep)
     hit <- tryCatch(
-      shiny::nearPoints(prep$data, pt, threshold = 10, maxpoints = 1, xvar = "sp_x", yvar = "sp_y"),
+      shiny::nearPoints(prep$data, pt, threshold = 10, maxpoints = 1,
+                        xvar = sp_vars[1], yvar = sp_vars[2]),
       error = function(e) NULL
     )
     if (is.null(hit) || !nrow(hit)) return()
@@ -2377,9 +2407,10 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
         error = function(e) NULL
       )
     } else if (!is.null(input$sp_hover) && !is.null(input$sp_hover$x) && !is.null(input$sp_hover$y)) {
-      pt <- spatial_linked_flip_y(input$sp_hover, prep$sp_y_min, prep$sp_y_max)
+      sp_vars <- spatial_linked_spatial_vars(prep)
       hit <- tryCatch(
-        shiny::nearPoints(prep$data, pt, threshold = 10, maxpoints = 1, xvar = "sp_x", yvar = "sp_y"),
+        shiny::nearPoints(prep$data, input$sp_hover, threshold = 10, maxpoints = 1,
+                          xvar = sp_vars[1], yvar = sp_vars[2]),
         error = function(e) NULL
       )
     }
@@ -2419,6 +2450,7 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
     lv <- prep$levels
     show_legend <- !identical(input$SpatialLinkedShowLegend, FALSE)
     dim_size <- num_or(input$SpatialLinkedDimPointSize, 1)
+    flip_xy <- isTRUE(prep$flip_xy)
 
     p_dim <- ggplot2::ggplot(df, ggplot2::aes(x = .data$dp_x, y = .data$dp_y)) +
       ggplot2::geom_point(ggplot2::aes(fill = .data$fill_plot, alpha = .data$alpha_plot),
@@ -2428,11 +2460,42 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
       ggplot2::coord_fixed() +
       ggplot2::theme_bw() +
       ggplot2::labs(x = prep$dim_names[1], y = prep$dim_names[2], fill = prep$group_col)
+    if (isTRUE(input$SpatialLinkedShowLabel)) {
+      lab_groups <- unique(df$group)
+      lab_groups <- c(intersect(prep$levels, lab_groups), setdiff(lab_groups, prep$levels))
+      if (length(lab_groups)) {
+        lab_df <- data.frame(
+          group = lab_groups,
+          dp_x = unname(vapply(lab_groups, function(g) {
+            stats::median(df$dp_x[df$group == g], na.rm = TRUE)
+          }, numeric(1))),
+          dp_y = unname(vapply(lab_groups, function(g) {
+            stats::median(df$dp_y[df$group == g], na.rm = TRUE)
+          }, numeric(1))),
+          stringsAsFactors = FALSE
+        )
+        lab_df <- lab_df[is.finite(lab_df$dp_x) & is.finite(lab_df$dp_y), , drop = FALSE]
+        if (nrow(lab_df)) {
+          p_dim <- p_dim + ggplot2::geom_text(
+            data = lab_df,
+            mapping = ggplot2::aes(x = .data$dp_x, y = .data$dp_y, label = .data$group),
+            inherit.aes = FALSE,
+            size = num_or(input$SpatialLinkedLabelSize, 4),
+            colour = "black",
+            show.legend = FALSE
+          )
+        }
+      }
+    }
     if (!show_legend) p_dim <- p_dim + ggplot2::theme(legend.position = "none")
 
     sp_size <- num_or(input$SpatialLinkedSpatialSize,
                       if (identical(prep$info$kind, "fov")) 0.5 else 1.6)
-    p_sp <- ggplot2::ggplot(df, ggplot2::aes(x = .data$sp_x, y = .data$sp_y))
+    p_sp <- ggplot2::ggplot(
+      df,
+      if (flip_xy) ggplot2::aes(x = .data$sp_y, y = .data$sp_x)
+      else ggplot2::aes(x = .data$sp_x, y = .data$sp_y)
+    )
     if (identical(prep$info$kind, "spatial")) {
       img <- prep$img
       img_arr <- tryCatch(methods::slot(img, "image"), error = function(e) NULL)
@@ -2478,13 +2541,14 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
         ggplot2::geom_point(ggplot2::aes(fill = .data$fill_plot, alpha = .data$alpha_plot),
                             shape = 21, size = sp_size, stroke = 0, colour = "white") +
         ggplot2::scale_fill_manual(values = fill_values, limits = lv, drop = FALSE, na.value = "grey80") +
-        ggplot2::scale_alpha_identity() +
-        ggplot2::scale_y_reverse() +
+        ggplot2::scale_alpha_identity()
+      if (!flip_xy) p_sp <- p_sp + ggplot2::scale_y_reverse()
+      p_sp <- p_sp +
         ggplot2::coord_fixed() +
         ggplot2::theme(legend.position = "none")
       if (isTRUE(input$SpatialLinkedAxes)) {
         p_sp <- p_sp + ggplot2::theme_bw() + ggplot2::theme(legend.position = "none") +
-          ggplot2::labs(x = "x", y = "y")
+          ggplot2::labs(x = if (flip_xy) "y" else "x", y = if (flip_xy) "x" else "y")
       } else {
         p_sp <- p_sp + ggplot2::theme_void() + ggplot2::theme(legend.position = "none")
       }
@@ -2514,15 +2578,18 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
                      tags$p("This page links a reduction (UMAP, t-SNE or PCA) with the tissue image. Run a reduction first or load an object that already has one.",
                             style = "margin: 6px 0 0 0; font-size: 12px;"))))
     }
+    stacked <- identical(input$SpatialLinkedLayout, "stacked")
+    plot_width <- if (stacked) 12 else 6
+    plot_height <- if (stacked) "640px" else "520px"
     tagList(
       fluidRow(
-        column(6,
-               plotOutput("spatialLinkedDimPlot", height = "520px",
+        column(plot_width,
+               plotOutput("spatialLinkedDimPlot", height = plot_height,
                           brush = shiny::brushOpts(id = "dim_brush", delay = 150, delayType = "debounce", clip = TRUE, resetOnNew = FALSE),
                           click = shiny::clickOpts(id = "dim_click", clip = TRUE),
                           hover = shiny::hoverOpts(id = "dim_hover", delay = 100, delayType = "debounce", clip = TRUE, nullOutside = TRUE))),
-        column(6,
-               plotOutput("spatialLinkedSpatialPlot", height = "520px",
+        column(plot_width,
+               plotOutput("spatialLinkedSpatialPlot", height = plot_height,
                           brush = shiny::brushOpts(id = "sp_brush", delay = 150, delayType = "debounce", clip = TRUE, resetOnNew = FALSE),
                           click = shiny::clickOpts(id = "sp_click", clip = TRUE),
                           hover = shiny::hoverOpts(id = "sp_hover", delay = 100, delayType = "debounce", clip = TRUE, nullOutside = TRUE)))
@@ -2586,9 +2653,13 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
         grDevices::dev.off()
         return(invisible(NULL))
       }
-      p <- tryCatch(patchwork::wrap_plots(pl$dim, pl$spatial, ncol = 2),
+      stacked <- identical(input$SpatialLinkedLayout, "stacked")
+      p <- tryCatch(patchwork::wrap_plots(pl$dim, pl$spatial, ncol = if (stacked) 1 else 2),
                     error = function(e) pl$dim)
-      ggplot2::ggsave(file, p, width = 12, height = 6, units = "in", dpi = 150, limitsize = FALSE)
+      ggplot2::ggsave(file, p,
+                      width = if (stacked) 10 else 12,
+                      height = if (stacked) 14 else 6,
+                      units = "in", dpi = 150, limitsize = FALSE)
     })
 
   ################################ Violin Plot

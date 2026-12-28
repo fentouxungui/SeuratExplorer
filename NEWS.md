@@ -17,6 +17,17 @@
   downloaded as CSV (current view as PDF). Works with Visium images (tissue
   background) and FOV images (cell centroids) without `miniUI` / `runGadget` or
   Seurat internal plotting functions.
+* Linked Spatial Plot layout and appearance options: **Panel layout** places the
+  UMAP and spatial panels either side by side in one row or stacked in two
+  full-width rows with taller panels (the PDF download follows the chosen
+  layout); **Show cluster labels** prints the group names at the median position
+  of their cells in the UMAP panel (with a label size slider); and the FOV
+  spatial panel gains the same **Flip axes (flip_xy)** selector as the other
+  spatial pages (Default / TRUE / FALSE), which swaps the x and y axes
+  (rotating the tissue 90 degrees). Brush, click and hover coordinates follow
+  the flipped orientation. The **Dim 1 / Dim 2** selectors are hidden for 2-D
+  embeddings (UMAP, t-SNE, ...), which always plot Dim 1 vs Dim 2, and only
+  appear for reductions with more than two dimensions such as PCA.
 * Each spatial page (Spatial Cluster Plot, Spatial Feature Plot, Linked
   Spatial Plot) keeps its own settings independently: Image / FOV, FOV cell
   filter, boundaries / overlap, point style, FOV appearance, legend and canvas

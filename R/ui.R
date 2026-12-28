@@ -455,8 +455,8 @@ param_hints <- function() {
     hints[[paste0("SpatialLinked", suffix)]] <- hints[[old]]
   }
   hints[["SpatialLinkedReduction"]] <- "Dimensionality reduction used for the scatter panel (e.g. UMAP, t-SNE or PCA)."
-  hints[["SpatialLinkedDim1"]] <- "First dimension of the reduction plotted on the x-axis."
-  hints[["SpatialLinkedDim2"]] <- "Second dimension of the reduction plotted on the y-axis."
+  hints[["SpatialLinkedDim1"]] <- "First dimension of the reduction plotted on the x-axis. Only shown for reductions with more than two dimensions (e.g. PCA); 2-D embeddings such as UMAP or t-SNE always plot Dim 1 vs Dim 2."
+  hints[["SpatialLinkedDim2"]] <- "Second dimension of the reduction plotted on the y-axis. Only shown for reductions with more than two dimensions (e.g. PCA); 2-D embeddings such as UMAP or t-SNE always plot Dim 1 vs Dim 2."
   hints[["SpatialLinkedGroup"]] <- "Metadata column used to colour both panels; 'Current identities' uses Idents(object)."
   hints[["SpatialLinkedDimPointSize"]] <- "Point size in the dimensionality-reduction panel."
   hints[["SpatialLinkedSpatialSize"]] <- "Point size in the spatial panel (ggplot point size)."
@@ -466,6 +466,10 @@ param_hints <- function() {
   hints[["SpatialLinkedCrop"]] <- "Crop the tissue panel to the extent of the spots; turn off to show the full tissue image."
   hints[["SpatialLinkedAxes"]] <- "Show x/y axes on the FOV spatial panel."
   hints[["SpatialLinkedDarkBackground"]] <- "Use a dark panel background for the FOV spatial panel."
+  hints[["SpatialLinkedFlipXY"]] <- "Swap the x and y axes of the spatial panel, which rotates the tissue 90 degrees: Default follows the image orientation (x horizontal and y increasing downward unless the FOV stores a vertical x orientation); TRUE swaps x and y; FALSE never swaps."
+  hints[["SpatialLinkedLayout"]] <- "Side by side draws the UMAP and spatial panels in one row; Stacked draws them in two full-width rows with taller panels so each subplot is larger."
+  hints[["SpatialLinkedShowLabel"]] <- "Print each group name at the median position of its cells in the UMAP panel."
+  hints[["SpatialLinkedLabelSize"]] <- "Font size of the group labels in the UMAP panel."
   hints[["SpatialClusterShowLabel"]] <- hints[["SpatialShowLabel"]]
   hints[["SpatialClusterLabelSize"]] <- hints[["SpatialLabelSize"]]
   hints[["SpatialClusterLabelRepel"]] <- hints[["SpatialLabelRepel"]]
@@ -757,6 +761,21 @@ spatial_linked_ui <- function() {
                   checkboxInput("SpatialLinkedGreyUnselected", "Draw unselected cells in grey", FALSE),
                   checkboxInput("SpatialLinkedShowLegend", "Show group legend", TRUE)
                 ),
+                param_subgroup(
+                  "Layout",
+                  selectInput("SpatialLinkedLayout", "Panel layout:",
+                              choices = c("Side by side (one row)" = "side_by_side",
+                                          "Stacked (two rows)" = "stacked"),
+                              selected = "side_by_side")
+                ),
+                param_subgroup(
+                  "UMAP labels",
+                  checkboxInput("SpatialLinkedShowLabel", "Show cluster labels", FALSE),
+                  conditionalPanel(
+                    condition = "input.SpatialLinkedShowLabel == true",
+                    sliderInput("SpatialLinkedLabelSize", "Label size:", min = 1, max = 12, value = 4, step = 0.5)
+                  )
+                ),
                 conditionalPanel(
                   condition = "output.SpatialLinkedImageKind != 'fov'",
                   param_subgroup(
@@ -769,7 +788,10 @@ spatial_linked_ui <- function() {
                   param_subgroup(
                     "FOV appearance",
                     checkboxInput("SpatialLinkedAxes", "Show axes", FALSE),
-                    checkboxInput("SpatialLinkedDarkBackground", "Dark background", FALSE)
+                    checkboxInput("SpatialLinkedDarkBackground", "Dark background", FALSE),
+                    selectInput("SpatialLinkedFlipXY", "Flip axes (flip_xy):",
+                                choices = c("Default" = "default", "TRUE (swap x/y)" = "true", "FALSE" = "false"),
+                                selected = "default")
                   )
                 )
               )
