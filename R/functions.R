@@ -4128,6 +4128,25 @@ spatial_set_fill_label <- function(p, label) {
   }, error = function(e) p)
 }
 
+# Seurat < 6.0.0's ImageDimPlot recovers each panel's image / boundary name by
+# splitting the panel name on "_". With overlap = TRUE the panel name is the
+# bare FOV name (e.g. "fov"), so the image part becomes "" and Seurat fails
+# with "'' not found in this Seurat object". ImageFeaturePlot has a
+# single-token fallback for this case, ImageDimPlot does not; Seurat 6.0.0 no
+# longer splits panel names on "_". Returns TRUE when the old parsing is
+# detected so the FOV cluster plot can avoid overlap = TRUE where it is not
+# needed. `src` is only for tests (deparsed ImageDimPlot source).
+spatial_imagedimplot_overlap_broken <- function(src = NULL) {
+  if (is.null(src)) {
+    src <- tryCatch(paste(deparse(Seurat::ImageDimPlot), collapse = "\n"),
+                    error = function(e) character(0))
+  }
+  if (!length(src) || !nzchar(src)) return(FALSE)
+  flat <- gsub("[[:space:]]+", "", src)
+  has_split <- grepl('split="_"', flat, fixed = TRUE) || grepl("split='_'", flat, fixed = TRUE)
+  has_split && grepl("strsplit", flat, fixed = TRUE) && !grepl("length(ul)==1", flat, fixed = TRUE)
+}
+
 # Draw one spatial plot. `opts` is a plain list built by the server:
 #   crop, alpha, pt_size, size, stroke, image_alpha, label, label_size, repel,
 #   plot_segmentations, dark_background, axes, coord_fixed, flip_xy, boundary,
@@ -4199,6 +4218,26 @@ spatial_plot_dispatch <- function(obj, info, mode = c("cluster", "feature"), opt
     if ("overlap" %in% fml) {
       overlap_arg <- isTRUE(opts$overlap)
       if (identical(mode, "feature") && isTRUE(opts$blend)) overlap_arg <- TRUE
+      if (identical(mode, "cluster") && overlap_arg &&
+          spatial_imagedimplot_overlap_broken()) {
+        # Seurat < 6.0.0 ImageDimPlot: overlap = TRUE builds panel names from
+        # the bare FOV name, which its own underscore parsing turns into an
+        # empty image name ("'' not found in this Seurat object"). One boundary
+        # layer gives the same plot with overlap = FALSE; overlaying several
+        # layers is not possible with that Seurat version.
+        n_layers <- length(eff_boundary)
+        if (n_layers == 0L && use_default && length(info$boundaries)) n_layers <- 1L
+        if (n_layers <= 1L) {
+          overlap_arg <- FALSE
+        } else {
+          stop(paste0(
+            "Overlaying multiple FOV boundary layers requires Seurat >= 6.0.0. ",
+            "This Seurat version fails with \"'' not found in this Seurat object\" ",
+            "when overlap = TRUE. Untick 'Overlay multiple boundaries into one plot (overlap)' ",
+            "to draw each boundary in its own panel, or upgrade Seurat."),
+            call. = FALSE)
+        }
+      }
       args$overlap <- overlap_arg
     }
     if (!is.null(opts$flip_xy) && !identical(opts$flip_xy, "default") &&
@@ -4302,6 +4341,15 @@ spatial_error_message <- function(e, info, mode = "cluster", assay = NULL, slot 
   msg <- conditionMessage(e)
   hint_assay <- if (!is.null(info$assay) && length(info$assay) == 1L &&
                      !is.na(info$assay) && nzchar(info$assay)) info$assay else NULL
+  if (grepl("Overlaying multiple FOV boundary layers requires Seurat", msg, fixed = TRUE)) {
+    return(msg)
+  }
+  if (grepl("not found in this Seurat object", msg, fixed = TRUE)) {
+    return(paste0(
+      "Seurat could not find a component of this spatial plot (", msg, "). ",
+      "With Seurat < 6.0.0, ImageDimPlot gives this error for FOV images when ",
+      "'Overlay multiple boundaries into one plot (overlap)' is ticked; untick it or upgrade Seurat to >= 6.0.0."))
+  }
   if (grepl("None of the cells requested found in this assay", msg, fixed = TRUE)) {
     return(paste0(
       "The selected assay does not contain the cells of image '", info$name, "'.",
@@ -4350,10 +4398,10 @@ spatial_error_message <- function(e, info, mode = "cluster", assay = NULL, slot 
 
 # Placeholder ggplot carrying an error message inside the plot area.
 spatial_error_plot <- function(message) {
-  wrapped <- paste(strwrap(message, width = 70), collapse = "\n")
+  wrapped <- paste(strwrap(message, width = 62), collapse = "\n")
   ggplot2::ggplot() +
-    ggplot2::annotate("text", x = 0, y = 0, label = wrapped, color = "darkgrey",
-                      size = 4.5, lineheight = 1.2) +
+    ggplot2::annotate("text", x = 0, y = 0, label = wrapped, color = "grey20",
+                      size = 6.5, lineheight = 1.35) +
     ggplot2::theme_bw() +
     ggplot2::geom_blank() +
     ggplot2::theme(axis.title = ggplot2::element_blank(),

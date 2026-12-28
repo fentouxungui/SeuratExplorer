@@ -475,6 +475,17 @@ place and are used by every tab.
 
 ## Bug fixes
 
+* Spatial Cluster Plot no longer fails with
+  "Spatial plot failed: '' not found in this Seurat object" on Seurat < 6.0.0.
+  That Seurat's `ImageDimPlot()` parses panel names by splitting them on "_";
+  with `overlap = TRUE` (the default of "Overlay multiple boundaries into one
+  plot") and a FOV name such as `fov`, the image part becomes empty. The FOV
+  cluster plot now detects the old parsing and uses `overlap = FALSE` when a
+  single boundary layer is drawn (same plot, no error); selecting several
+  boundary layers with overlap on an older Seurat shows an actionable message
+  instead, and other `not found in this Seurat object` errors get the same
+  hint. The in-plot error message (`spatial_error_plot()`) is also larger and
+  darker so it is readable on the plot canvas.
 * Switching from a dataset whose selected reduction is absent in the newly
   loaded object (e.g. the demo data, which defaults to t-SNE, followed by a
   Visium / Xenium object that only has `pca` and `umap`) no longer prints
