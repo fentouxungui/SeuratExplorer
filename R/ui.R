@@ -701,6 +701,7 @@ spatial_tab_item <- function(tab_name, prefix, title, plot_id, download_id,
               param_group_collapse(
                 id = paste0(tab_name, "_options"), title = "Plot Options",
                 icon_name = "sliders-h", color = "#f59e0b",
+                collapse_all = TRUE,
                 subtitle = subtitle_options,
                 options_ui
               )
@@ -750,9 +751,10 @@ spatial_linked_ui <- function() {
                 withSpinner(uiOutput("SpatialLinkedGroup.UI"), proxy.height = "10px")
               ),
               param_group_collapse(
-                id = "spatial_linked_options", title = "Selection & Appearance",
+                id = "spatial_linked_options", title = "Plot Options",
                 icon_name = "sliders-h", color = "#f59e0b",
-                subtitle = "Point size, selection opacity, highlighting and legend.",
+                collapse_all = TRUE,
+                subtitle = "Point size, opacity, layout, labels, panel appearance, highlighting, and legend.",
                 param_subgroup(
                   "Points",
                   sliderInput("SpatialLinkedDimPointSize", "UMAP point size:", min = 0.1, max = 5, value = 1, step = 0.1),
@@ -852,6 +854,7 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "dimplot_options", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
+                                          collapse_all = TRUE,
                                           subtitle = "Plot style, axes, points, labels, highlight, panels, legend, and the plotting area.",
                                           selectInput("DimPlotStyle", "Plot style:",
                                                       choices = c("Standard axes" = "standard",
@@ -959,6 +962,7 @@ explorer_body_ui <- function(tab_list){
                                             param_group_collapse(
                                               id = "featureplot_options", title = "Plot Options",
                                               icon_name = "sliders-h", color = "#f59e0b",
+                                              collapse_all = TRUE,
                                               subtitle = "Plot style, axes, points, labels, expression, panels, and the plotting area.",
                                               selectInput("FeaturePlotStyle", "Plot style:",
                                                           choices = c("Standard axes" = "standard",
@@ -1149,6 +1153,7 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "vlnplot_plot", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
+                                          collapse_all = TRUE,
                                           subtitle = "Layout, violin shape, points, y-axis scale, axis text, legend, panels, and the plotting area.",
                                           param_subgroup(
                                             "Layout",
@@ -1308,6 +1313,7 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "dotplot_plot", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
+                                          collapse_all = TRUE,
                                           subtitle = "Layout, dots and colour, dot size, axis text, and the plotting area.",
                                           param_subgroup(
                                             "Layout & order",
@@ -1410,6 +1416,7 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "heatmap_plot", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
+                                          collapse_all = TRUE,
                                           subtitle = "Colour scale, group bar and separators, labels, and the plotting area.",
                                           param_subgroup(
                                             "Colour scale",
@@ -1498,6 +1505,7 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "avgheatmap_plot", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
+                                          collapse_all = TRUE,
                                           subtitle = "Ordering, colour scale, labels and border, and the plotting area.",
                                           param_subgroup(
                                             "Ordering",
@@ -1561,6 +1569,7 @@ explorer_body_ui <- function(tab_list){
                                           param_group_collapse(
                                             id = "ridgeplot_plot", title = "Plot Options",
                                             icon_name = "sliders-h", color = "#f59e0b",
+                                            collapse_all = TRUE,
                                             subtitle = "Panel layout, expression axis, axis text, panel titles, and the plotting area.",
                                             param_subgroup(
                                               "Layout",
@@ -1665,6 +1674,7 @@ explorer_body_ui <- function(tab_list){
                                           param_group_collapse(
                                             id = "cellratio_plot", title = "Plot Options",
                                             icon_name = "sliders-h", color = "#f59e0b",
+                                            collapse_all = TRUE,
                                             subtitle = "Plot style, legend, labels, flow/bar appearance, and the plotting area.",
                                                                                                                                     selectInput("CellratioPlotStyle", "Plot style:",
                                                         choices = c("Flow / alluvial (stacked bars)" = "flow",
@@ -3713,6 +3723,48 @@ explorer_global_css <- function() {
             transform: rotate(-90deg);
           }
 
+          /* One-click 'Collapse all' / 'Expand all' for the sub-menus of a card:
+             a small icon-only button in the card's <summary>, between the
+             title and the chevron (see param_collapse_all_button()). The
+             sub-menus are plain <details open> elements, so the chevron
+             rotation above still does the animation; this button only flips
+             their open attribute and swaps its own icon. */
+          .se-collapse-all {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            padding: 0;
+            flex: 0 0 auto;
+            background-color: transparent;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+          }
+
+          .se-collapse-all:hover,
+          .se-collapse-all:focus {
+            background-color: rgba(15, 23, 42, 0.06);
+            border-color: rgba(15, 23, 42, 0.10);
+          }
+
+          .se-collapse-all .se-ca-icon {
+            font-size: 12px;
+            line-height: 1;
+          }
+
+          /* data-state mirrors the sub-menus: 'expanded' offers Collapse all,
+             'collapsed' offers Expand all. Swapping the icon in CSS keeps the
+             Font Awesome markup untouched by the script. */
+          .se-collapse-all .se-ca-icon-expand { display: none; }
+          .se-collapse-all[data-state=collapsed] .se-ca-icon-expand { display: inline-block; }
+          .se-collapse-all[data-state=collapsed] .se-ca-icon-collapse { display: none; }
+
+          /* A folded card hides its sub-menus, so the button has no job there. */
+          details:not([open]) > summary .se-collapse-all { display: none; }
+
           /* Accessibility: AA text tokens and fixed shinydashboard surfaces */
           :root {
             /* Two names, one blue: #2563EB was a third near-identical value.
@@ -4153,6 +4205,7 @@ explorer_global_css <- function() {
           /* One focus ring for every interactive element, drawn outside the
              element so a panel's overflow never clips it. */
           .param-group-summary:focus-visible,
+          .se-collapse-all:focus-visible,
           .btn:focus-visible,
           .content-wrapper a:focus-visible,
           .se-page-hint-close:focus-visible,
@@ -5141,6 +5194,130 @@ explorer_global_scripts <- function() {
               }
             }
           });
+        ")),
+        # One-click "Collapse all" / "Expand all" for the sub-menus of a
+        # parameter card. A button rendered by param_collapse_all_button()
+        # carries its card id in data-se-collapse-all and toggles the open
+        # attribute of every details.param-subgroup inside that card. Purely
+        # client side: no Shiny input is written and no output is invalidated,
+        # so folding the sub-menus never re-renders the plot.
+        tags$script(HTML("
+          (function() {
+            var SEEN = 'data-se-collapse-seen';
+
+            function buttonCard(btn) {
+              var id = btn.getAttribute('data-se-collapse-all');
+              return id ? document.getElementById(id) : null;
+            }
+
+            function subgroupsOf(card) {
+              if (!card || !card.querySelectorAll) return [];
+              return Array.prototype.slice.call(
+                card.querySelectorAll('details.param-subgroup'));
+            }
+
+            function anyOpen(subs) {
+              for (var i = 0; i < subs.length; i++) {
+                if (subs[i].open) return true;
+              }
+              return false;
+            }
+
+            function setText(el, text) {
+              if (el && el.textContent !== text) el.textContent = text;
+            }
+
+            // The button always mirrors the DOM: with at least one sub-menu
+            // open it offers 'Collapse all', with all of them closed 'Expand
+            // all'. Cards whose sub-menus are all conditional and absent keep
+            // the button hidden.
+            function syncButton(btn) {
+              var card = buttonCard(btn);
+              if (!card) return;
+              var subs = subgroupsOf(card);
+              btn.style.display = subs.length ? '' : 'none';
+              var open = anyOpen(subs);
+              var state = open ? 'expanded' : 'collapsed';
+              if (btn.getAttribute('data-state') !== state) {
+                btn.setAttribute('data-state', state);
+              }
+              var tip = open ? 'Collapse all sub-menus' : 'Expand all sub-menus';
+              if (btn.title !== tip) btn.title = tip;
+              if (btn.getAttribute('aria-label') !== tip) btn.setAttribute('aria-label', tip);
+              setText(btn.querySelector('.se-ca-label'),
+                      open ? 'Collapse all' : 'Expand all');
+            }
+
+            function syncAll() {
+              document.querySelectorAll('[data-se-collapse-all]').forEach(syncButton);
+            }
+
+            document.addEventListener('click', function(e) {
+              var t = e.target;
+              var btn = t && t.closest ? t.closest('[data-se-collapse-all]') : null;
+              if (!btn) return;
+              // The button lives inside the card's <summary>: cancel the click
+              // so the card itself does not fold, then toggle its sub-menus.
+              e.preventDefault();
+              e.stopPropagation();
+              var card = buttonCard(btn);
+              if (!card) return;
+              var subs = subgroupsOf(card);
+              if (!subs.length) return;
+              var open = !anyOpen(subs);
+              subs.forEach(function(d) {
+                d.open = open;
+                d.setAttribute(SEEN, '1');
+              });
+              // Sub-menus rendered later follow the last bulk choice.
+              card.setAttribute('data-se-subgroup-state', open ? 'open' : 'collapsed');
+              syncButton(btn);
+            }, false);
+
+            // The native toggle event does not bubble, so listen in the
+            // capture phase to keep the label right when a sub-menu is opened
+            // or closed by hand.
+            document.addEventListener('toggle', function(e) {
+              var d = e.target;
+              if (!d || !d.classList || !d.classList.contains('param-subgroup')) return;
+              var card = d.closest ? d.closest('details[id]') : null;
+              if (!card) return;
+              var btn = card.querySelector('[data-se-collapse-all]');
+              if (btn) syncButton(btn);
+            }, true);
+
+            function refresh() {
+              syncAll();
+              document.querySelectorAll('details[data-se-subgroup-state=collapsed]')
+                .forEach(function(card) {
+                  subgroupsOf(card).forEach(function(d) {
+                    if (d.getAttribute(SEEN)) return;
+                    d.open = false;
+                    d.setAttribute(SEEN, '1');
+                  });
+                });
+            }
+
+            var pending = null;
+            function schedule() {
+              clearTimeout(pending);
+              pending = setTimeout(refresh, 150);
+            }
+
+            if (window.MutationObserver && document.body) {
+              new MutationObserver(function(muts) {
+                for (var i = 0; i < muts.length; i++) {
+                  var added = muts[i].addedNodes;
+                  for (var j = 0; added && j < added.length; j++) {
+                    if (added[j].nodeType === 1) { schedule(); return; }
+                  }
+                }
+              }).observe(document.body, { childList: true, subtree: true });
+            }
+            if (window.jQuery) { jQuery(document).on('shiny:connected shiny:bound', schedule); }
+            window.addEventListener('load', schedule);
+            schedule();
+          })();
         "))
   )
 }

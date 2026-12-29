@@ -10,11 +10,13 @@ param_group_collapse(
   icon_name,
   color = "#3b82f6",
   subtitle = NULL,
-  ...
+  ...,
+  collapse_all = FALSE
 )
 }
 \arguments{
-\item{id}{A unique identifier for the collapse target (used as the div ID).}
+\item{id}{A unique identifier for the collapse target (rendered as the
+\verb{<details>} element ID so the card can be addressed from the client).}
 
 \item{title}{Character string for the group header title.}
 
@@ -24,7 +26,16 @@ param_group_collapse(
 
 \item{subtitle}{Optional one-line explanation shown under the group header.}
 
-\item{...}{UI elements to place inside the collapsible content area.}
+\item{...}{UI elements to place inside the collapsible content area. Pass
+them unnamed, after the named arguments.}
+
+\item{collapse_all}{Logical. When \code{TRUE}, the card gets a compact icon
+button in its header row (between the title and the chevron) that folds
+every \code{param_subgroup()} inside it, and expands them again when they are
+all folded. Sub-menus still start expanded, so the button opens as
+"Collapse all". Default: \code{FALSE}. Declared after \code{...} on purpose: it can
+only be passed by its full name, so it can never capture an unnamed child
+element positionally.}
 }
 \value{
 A \code{shiny.tag} div representing the collapsible parameter group.
