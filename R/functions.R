@@ -221,6 +221,14 @@ prepare_qc_options <- function(df, types = c("double","integer","numeric"), verb
 
 # Check the input gene, return the revised gene, which can be used for FeaturePlot, Vlnplot ect.
 CheckGene <- function(InputGene, GeneLibrary, verbose = FALSE){
+  # A gene box is a plain text input, so before the client has sent its initial
+  # value - or while the field holds NA - InputGene can still be NULL or NA.
+  # Treat that as "no gene typed" instead of letting strsplit() raise the
+  # "non-character argument" warning.
+  if (is.null(InputGene) || length(InputGene) == 0L || all(is.na(InputGene))) {
+    return(NA)
+  }
+  InputGene <- as.character(InputGene)
   # split by any whitespace (space, tab, newline), comma or semicolon
   InputGenes <- trimws(unlist(strsplit(InputGene, split = "[[:space:],;]+")))
   InputGenes <- InputGenes[InputGenes != ""]
@@ -1796,6 +1804,9 @@ load_seurat_object <- function(path, data, verbose = FALSE){
                                               types = c("double","integer","numeric"),
                                               verbose = verbose)
 
+  # A freshly loaded object always starts uncropped.
+  data$crop_backup <- NULL
+
   check_data(data = data)
   return(TRUE)
 }
@@ -3163,17 +3174,31 @@ dimPlotArrowAxes <- function(p,
 #' Clicking the header toggles visibility of the content area.
 #' The group preserves the existing color-coded left border styling.
 #'
-#' @param id A unique identifier for the collapse target (used as the div ID).
+#' @param id A unique identifier for the collapse target (rendered as the
+#'   `<details>` element ID so the card can be addressed from the client).
 #' @param title Character string for the group header title.
 #' @param icon_name Character string passed to `shiny::icon()`.
 #' @param color Hex color string for the left border and title accent. Default: "#3b82f6".
 #' @param subtitle Optional one-line explanation shown under the group header.
-#' @param ... UI elements to place inside the collapsible content area.
+#' @param ... UI elements to place inside the collapsible content area. Pass
+#'   them unnamed, after the named arguments.
+#' @param collapse_all Logical. When `TRUE`, the card gets a compact icon
+#'   button in its header row (between the title and the chevron) that folds
+#'   every `param_subgroup()` inside it, and expands them again when they are
+#'   all folded. Sub-menus still start expanded, so the button opens as
+#'   "Collapse all". Default: `FALSE`. Declared after `...` on purpose: it can
+#'   only be passed by its full name, so it can never capture an unnamed child
+#'   element positionally.
 #'
 #' @import shiny
 #' @return A `shiny.tag` div representing the collapsible parameter group.
 #' @export
-param_group_collapse <- function(id, title, icon_name, color = "#3b82f6", subtitle = NULL, ...) {
+# NOTE: collapse_all must stay AFTER `...`. Callers pass the card content as
+# unnamed arguments after the named ones; a formal declared before `...` would
+# be filled positionally by the first unnamed child (R matches unnamed
+# arguments against every leftover formal), swallowing that control. Arguments
+# after `...` can only be matched by their exact name.
+param_group_collapse <- function(id, title, icon_name, color = "#3b82f6", subtitle = NULL, ..., collapse_all = FALSE) {
   # Keep the accent border, but use an AA-contrast text tone on the pale panel.
   text_color <- switch(
     tolower(color),
@@ -3190,6 +3215,7 @@ param_group_collapse <- function(id, title, icon_name, color = "#3b82f6", subtit
   title_css <- sprintf("color: %s; font-size: 14px; font-weight: 600;", text_color)
 
   details_args <- list(
+    id = id,
     open = "open",
     style = border_css,
     tags$summary(
@@ -3200,10 +3226,19 @@ param_group_collapse <- function(id, title, icon_name, color = "#3b82f6", subtit
         icon(icon_name),
         tags$span(title, style = title_css)
       ),
+      # Header tools on the right: the optional "Collapse all" button sits
+      # between the title and the chevron.
       tags$span(
-        class = "param-group-chevron",
-        icon("chevron-down"),
-        style = "transition: transform 0.18s ease; display: inline-block;"
+        class = "param-group-tools",
+        style = "display: inline-flex; align-items: center; gap: 6px;",
+        if (isTRUE(collapse_all)) {
+          param_collapse_all_button(id, text_color)
+        },
+        tags$span(
+          class = "param-group-chevron",
+          icon("chevron-down"),
+          style = "transition: transform 0.18s ease; display: inline-block;"
+        )
       )
     ),
     tags$div(
@@ -3215,6 +3250,29 @@ param_group_collapse <- function(id, title, icon_name, color = "#3b82f6", subtit
     )
   )
   do.call(tags$details, details_args)
+}
+
+# Icon-only "Collapse all" / "Expand all" button rendered by
+# param_group_collapse(collapse_all = TRUE) inside the card's <summary>,
+# between the title and the chevron. The id of the card travels in
+# data-se-collapse-all; the handler installed by explorer_global_scripts()
+# cancels the click (so the card itself does not fold), toggles the `open`
+# attribute of every details.param-subgroup inside that card and keeps the
+# icon (CSS swap on [data-state]) and the tooltip / aria-label in sync.
+# Nothing is sent to the Shiny server, so folding the sub-menus never
+# invalidates an input or re-renders a plot.
+param_collapse_all_button <- function(target_id, text_color = "#1D4ED8") {
+  tags$button(
+    type = "button",
+    class = "se-collapse-all",
+    style = sprintf("color: %s;", text_color),
+    `data-se-collapse-all` = target_id,
+    `data-state` = "expanded",
+    title = "Collapse all sub-menus",
+    `aria-label` = "Collapse all sub-menus",
+    tags$span(class = "se-ca-icon se-ca-icon-collapse", icon("angles-up")),
+    tags$span(class = "se-ca-icon se-ca-icon-expand", icon("angles-down"))
+  )
 }
 
 # Collapsible sub-group used inside a param_group_collapse() card (e.g. "Bars",
@@ -4038,6 +4096,47 @@ spatial_guess_scale <- function(obj, info) {
     }
   }
   if ("lowres" %in% scales) "lowres" else scales[1]
+}
+
+# Unique cell / spot names whose plot coordinates fall inside the rectangle
+# [xmin, xmax] x [ymin, ymax]. `df` carries the plot-space numeric columns
+# `px`, `py` and a character `cell` column. The two x (and y) bounds are sorted
+# internally because a brush dragged right-to-left or bottom-to-top reports
+# them swapped. Returns character(0) when the rectangle is not usable.
+spatial_region_cells <- function(df, xmin, xmax, ymin, ymax) {
+  if (is.null(df) || !nrow(df)) return(character(0))
+  if (is.null(df$px) || is.null(df$py) || is.null(df$cell)) return(character(0))
+  xr <- sort(as.numeric(c(xmin, xmax)))
+  yr <- sort(as.numeric(c(ymin, ymax)))
+  if (length(xr) != 2L || length(yr) != 2L || any(!is.finite(c(xr, yr)))) {
+    return(character(0))
+  }
+  keep <- !is.na(df$px) & !is.na(df$py) &
+    df$px >= xr[1] & df$px <= xr[2] & df$py >= yr[1] & df$py <= yr[2]
+  unique(as.character(df$cell[keep]))
+}
+
+# Record a crop in obj@misc$SeuratExplorer$crop. Records are appended to a list
+# so several successive crops stay traceable in the exported object.
+seurat_crop_record_add <- function(obj, record) {
+  misc <- tryCatch(obj@misc, error = function(e) NULL)
+  if (is.null(misc) || !is.list(misc)) return(obj)
+  se <- misc$SeuratExplorer
+  if (is.null(se) || !is.list(se)) se <- list()
+  se$crop <- c(as.list(se$crop), list(record))
+  obj@misc$SeuratExplorer <- se
+  obj
+}
+
+# Remove the crop records (used when the loaded object is restored).
+seurat_crop_record_clear <- function(obj) {
+  misc <- tryCatch(obj@misc, error = function(e) NULL)
+  if (is.null(misc) || !is.list(misc)) return(obj)
+  se <- misc$SeuratExplorer
+  if (is.null(se) || !is.list(se) || is.null(se$crop)) return(obj)
+  se$crop <- NULL
+  obj@misc$SeuratExplorer <- if (length(se)) se else NULL
+  obj
 }
 
 # 0-safe numeric helpers for the spatial options: num_or() treats <= 0 as

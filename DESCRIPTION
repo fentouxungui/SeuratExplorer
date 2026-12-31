@@ -67,4 +67,4 @@ Remotes:
     bioc::release/DESeq2,
     bioc::release/AUCell
 LazyData: true
-Config/roxygen2/version: 8.1.0
+Config/roxygen2/version: 8.1.2

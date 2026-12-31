@@ -22,8 +22,9 @@ explorer_sidebar_ui <- function(){
   # Thin divider between menu groups. It is a plain <li> with no height of its
   # own (only the 1px border), so the spacing of the surrounding items is
   # unchanged; the side margins inset the line from the menu edges.
-  menu_divider <- function(){
+  menu_divider <- function(class = NULL){
     tags$li(
+      class = class,
       style = paste0("list-style: none; height: 0; margin: 0 12px; padding: 0; ",
                      "border-top: 1px solid rgba(255, 255, 255, 0.15);")
     )
@@ -36,6 +37,7 @@ explorer_sidebar_ui <- function(){
     spatial_cluster = "Visualize spatial transcriptomics spots or cells coloured by cluster / metadata groups (Visium, Visium HD, Slide-seq and FOV-based imaging data such as Xenium).",
     spatial_feature = "Visualize gene expression on spatial transcriptomics spots or cells (Visium, Visium HD, Slide-seq and FOV-based imaging data such as Xenium).",
     spatial_linked = "Link a dimensionality reduction (UMAP / t-SNE / PCA) with the tissue image: brush a region, click a point or hover to highlight the matching cells in both panels.",
+    cropregion = "Keep only the cells inside a rectangle drawn on the spatial plot; the cropped object is used by every page and can be restored until a new dataset is loaded.",
     vlnplot = "Compare gene expression distributions across clusters.",
     dotplot = "Show expression percentage and average level across clusters in a dot matrix.",
     heatmap = "Gene expression heatmap at single-cell level.",
@@ -64,9 +66,6 @@ explorer_sidebar_ui <- function(){
     sidebarMenu(menuItem(text = "Explorer", tabName = "explorer", icon = shiny::icon("dashboard"), startExpanded = TRUE,
                          menuSubItem(text = span(title = tooltips[["dimplot"]], "Dim Reduction Plot"), tabName = "dimplot", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["featureplot"]], "Feature Plot"), tabName = "featureplot", icon = shiny::icon("angle-right")),
-                         menuSubItem(text = span(title = tooltips[["spatial_cluster"]], "Spatial Cluster Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_cluster", icon = shiny::icon("angle-right")),
-                         menuSubItem(text = span(title = tooltips[["spatial_feature"]], "Spatial Feature Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_feature", icon = shiny::icon("angle-right")),
-                         menuSubItem(text = span(title = tooltips[["spatial_linked"]], "Linked Spatial Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_linked", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["vlnplot"]], "Violin Plot"), tabName = "vlnplot", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["dotplot"]], "Dot Plot"), tabName = "dotplot", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["heatmap"]], "Heatmap Cell Level"), tabName = "heatmap", icon = shiny::icon("angle-right")),
@@ -74,6 +73,11 @@ explorer_sidebar_ui <- function(){
                          menuSubItem(text = span(title = tooltips[["ridgeplot"]], "Ridge Plot"), tabName = "ridgeplot", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["cellratioplot"]], "Cell Percentage Plot"), tabName = "cellratioplot", icon = shiny::icon("angle-right")),
                          menu_divider(),
+                         menuSubItem(text = span(title = tooltips[["spatial_cluster"]], "Spatial Cluster Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_cluster", icon = shiny::icon("angle-right")),
+                         menuSubItem(text = span(title = tooltips[["spatial_feature"]], "Spatial Feature Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_feature", icon = shiny::icon("angle-right")),
+                         menuSubItem(text = span(title = tooltips[["spatial_linked"]], "Linked Spatial Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_linked", icon = shiny::icon("angle-right")),
+                         menuSubItem(text = span(title = tooltips[["cropregion"]], "Crop Spatial Region", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "cropregion", icon = shiny::icon("angle-right")),
+                         menu_divider(class = "se-spatial-divider"),
                          menuSubItem(text = span(title = tooltips[["degs"]], "DEGs Analysis"), tabName = "degs", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["topgenes"]], "Top Expressed Features"), tabName = "topgenes", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["featuresummary"]], "Feature Summary"), tabName = "featuresummary", icon = shiny::icon("angle-right")),
@@ -470,6 +474,14 @@ param_hints <- function() {
   hints[["SpatialLinkedLayout"]] <- "Side by side draws the UMAP and spatial panels in one row; Stacked draws them in two full-width rows with taller panels so each subplot is larger."
   hints[["SpatialLinkedShowLabel"]] <- "Print each group name at the median position of its cells in the UMAP panel."
   hints[["SpatialLinkedLabelSize"]] <- "Font size of the group labels in the UMAP panel."
+  hints[["CropImage"]] <- "Tissue image or FOV whose coordinates define the region to keep."
+  hints[["CropXmin"]] <- "Left edge of the region, in the x axis units of the plot. Drag a rectangle on the plot or type the number in."
+  hints[["CropXmax"]] <- "Right edge of the region, in the x axis units of the plot."
+  hints[["CropYmin"]] <- "Bottom edge of the region, in the y axis units of the plot."
+  hints[["CropYmax"]] <- "Top edge of the region, in the y axis units of the plot."
+  hints[["CropZoom"]] <- "Zoom the preview plot to the selected region. Only changes the display, not the data."
+  hints[["CropApply"]] <- "Keep only the cells inside the region and share the cropped object with every page."
+  hints[["CropReset"]] <- "Restore the object as it was loaded, undoing every crop made in this session."
   hints[["SpatialClusterShowLabel"]] <- hints[["SpatialShowLabel"]]
   hints[["SpatialClusterLabelSize"]] <- hints[["SpatialLabelSize"]]
   hints[["SpatialClusterLabelRepel"]] <- hints[["SpatialLabelRepel"]]
@@ -701,6 +713,7 @@ spatial_tab_item <- function(tab_name, prefix, title, plot_id, download_id,
               param_group_collapse(
                 id = paste0(tab_name, "_options"), title = "Plot Options",
                 icon_name = "sliders-h", color = "#f59e0b",
+                collapse_all = TRUE,
                 subtitle = subtitle_options,
                 options_ui
               )
@@ -750,9 +763,10 @@ spatial_linked_ui <- function() {
                 withSpinner(uiOutput("SpatialLinkedGroup.UI"), proxy.height = "10px")
               ),
               param_group_collapse(
-                id = "spatial_linked_options", title = "Selection & Appearance",
+                id = "spatial_linked_options", title = "Plot Options",
                 icon_name = "sliders-h", color = "#f59e0b",
-                subtitle = "Point size, selection opacity, highlighting and legend.",
+                collapse_all = TRUE,
+                subtitle = "Point size, opacity, layout, labels, panel appearance, highlighting, and legend.",
                 param_subgroup(
                   "Points",
                   sliderInput("SpatialLinkedDimPointSize", "UMAP point size:", min = 0.1, max = 5, value = 1, step = 0.1),
@@ -806,6 +820,141 @@ spatial_linked_ui <- function() {
   )
 }
 
+# Crop Spatial Region page: subsets the loaded spatial object to the cells inside a
+# rectangle drawn on the tissue plot (or typed in as x / y bounds). The cropped
+# object is written back to data$obj, so every other page works on it.
+crop_region_ui <- function() {
+  tabItem(
+    tabName = "cropregion",
+    div(
+      class = "se-page-hint",
+      icon("circle-info"),
+      tags$span("Drag a rectangle on the plot to choose the region to keep, then apply the crop. The cropped object is shared by every page; use 'Restore loaded object' on this page to undo the crop as long as no new dataset is loaded.")
+    ),
+    div(
+      class = "row se-tight-row",
+      box(
+        title = "Crop Spatial Region",
+        width = 9, status = "primary", collapsible = TRUE, solidHeader = TRUE,
+        conditionalPanel(
+          condition = "output.spatial_has_images == true",
+          plotOutput(
+            "CropRegionPlot", height = "620px",
+            brush = brushOpts(id = "CropRegionBrush", resetOnNew = FALSE, clip = TRUE)
+          ),
+          p("Drag a rectangle on the plot to select the region. The x / y bounds on the right follow the brush and can also be typed in; tick 'Zoom plot to region' there to magnify the selection.",
+            style = "font-size: 12px; color: #5C636A; margin: 8px 0 0 0;")
+        ),
+        conditionalPanel(
+          condition = "output.spatial_has_images == false",
+          p("No spatial images found in this object. Load a Visium, Visium HD, Xenium or Slide-seq object to use this page.",
+            style = "font-size: 12px; color: #5C636A; margin: 0;")
+        )
+      ),
+      box(
+        title = div(
+          icon("sliders-h"),
+          strong(" Crop Settings"),
+          style = "display: flex; align-items: center; gap: 8px; color: white;"
+        ),
+        solidHeader = TRUE, status = "primary", width = 3,
+        conditionalPanel(
+          condition = "output.spatial_has_images == true",
+          param_group_collapse(
+            id = "cropregion_data", title = "Data Selection",
+            icon_name = "database", color = "#3b82f6",
+            subtitle = paste("Choose the image / FOV and the region of the plot to keep.",
+                              "Reset selection clears the rectangle only; use Restore loaded object to undo a crop."),
+            withSpinner(uiOutput("CropImage.UI"), proxy.height = "10px"),
+            uiOutput("CropInfoNote.UI"),
+            uiOutput("CropBounds.UI"),
+            checkboxInput("CropZoom", "Zoom plot to region", FALSE),
+            tags$div(
+              title = paste("Put the x / y bounds back to the full extent of the plotted cells",
+                            "and clear the rectangle. This only resets the selection on this page;",
+                            "a crop already applied to the object stays - use Restore loaded object to undo it."),
+              actionButton("CropRegionReset", "Reset selection",
+                           class = "btn-default btn-action btn-block")
+            )
+          ),
+          param_group_collapse(
+            id = "cropregion_crop", title = "Crop",
+            icon_name = "crop", color = "#f59e0b",
+            subtitle = "Apply the region to the object, or restore the object as it was loaded.",
+            uiOutput("CropSummary.UI"),
+            uiOutput("CropState.UI"),
+            actionButton("CropApply", "Crop object to region", class = "btn-warning btn-action btn-block"),
+            actionButton("CropReset", "Restore loaded object", class = "btn-default btn-action btn-block")
+          )
+        ),
+        conditionalPanel(
+          condition = "output.spatial_has_images == false",
+          p("Cropping needs a spatial image in the loaded object.",
+            style = "font-size: 12px; color: #5C636A; margin: 0;")
+        )
+      )
+    ),
+    # Live preview for the Crop Spatial Region brush. Shiny's own brush box is
+    # hidden by CSS (it jumps: after a re-render Shiny re-places it from the
+    # data coordinates and the placement is off on this coord_fixed() plot).
+    # This draws a fixed-position rectangle that simply follows the mouse while
+    # a new brush is being dragged; Shiny's brush input keeps working normally
+    # and the committed selection is drawn by the server as the red dashed
+    # rectangle. The div is created once and reused (class se-crop-preview).
+    tags$script(HTML("
+      (function() {
+        function plotEl() { return document.getElementById('CropRegionPlot'); }
+        var box = null, brushOn = false, startX = 0, startY = 0;
+        var clip = null, lastDiv = null;
+
+        function boxEl() {
+          if (box) return box;
+          box = document.createElement('div');
+          box.className = 'se-crop-preview';
+          document.body.appendChild(box);
+          return box;
+        }
+        function draw(x, y) {
+          var b = boxEl();
+          var x1 = Math.max(clip.left, Math.min(clip.right, x));
+          var y1 = Math.max(clip.top, Math.min(clip.bottom, y));
+          b.style.left = Math.min(startX, x1) + 'px';
+          b.style.top = Math.min(startY, y1) + 'px';
+          b.style.width = Math.abs(x1 - startX) + 'px';
+          b.style.height = Math.abs(y1 - startY) + 'px';
+          b.style.display = 'block';
+        }
+        function hide() { if (box) box.style.display = 'none'; }
+
+        $(document).on('mousedown', function(e) {
+          if (e.which !== 1) return;
+          var el = plotEl();
+          if (!el || !el.contains(e.target)) return;
+          var img = el.querySelector('img');
+          if (!img) return;
+          // Shiny's brush creates a fresh div when a new brush starts; if the
+          // same div is still there the mousedown resizes / moves the old box.
+          var cur = document.getElementById('CropRegionPlot_brush');
+          brushOn = !!cur && cur !== lastDiv;
+          lastDiv = cur;
+          if (!brushOn) return;
+          startX = e.clientX;
+          startY = e.clientY;
+          clip = img.getBoundingClientRect();
+          $(document).on('mousemove.croppreview', function(ev) {
+            if (brushOn) draw(ev.clientX, ev.clientY);
+          });
+          $(document).on('mouseup.croppreview', function() {
+            brushOn = false;
+            hide();
+            $(document).off('mousemove.croppreview mouseup.croppreview');
+          });
+        });
+      })();
+    "))
+  )
+}
+
 #' generate the body UI for each menu item specified in `explorer_sidebar_ui`
 #' @param tab_list a tag list for the body UI of shiny dashboard
 #' @import shinydashboard
@@ -852,6 +1001,7 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "dimplot_options", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
+                                          collapse_all = TRUE,
                                           subtitle = "Plot style, axes, points, labels, highlight, panels, legend, and the plotting area.",
                                           selectInput("DimPlotStyle", "Plot style:",
                                                       choices = c("Standard axes" = "standard",
@@ -959,6 +1109,7 @@ explorer_body_ui <- function(tab_list){
                                             param_group_collapse(
                                               id = "featureplot_options", title = "Plot Options",
                                               icon_name = "sliders-h", color = "#f59e0b",
+                                              collapse_all = TRUE,
                                               subtitle = "Plot style, axes, points, labels, expression, panels, and the plotting area.",
                                               selectInput("FeaturePlotStyle", "Plot style:",
                                                           choices = c("Standard axes" = "standard",
@@ -1113,6 +1264,7 @@ explorer_body_ui <- function(tab_list){
     subtitle_options = "Points, tissue image, boundaries, expression scale, legend, and the plotting area."
   )
   tab_list[["spatial_linked"]] = spatial_linked_ui()
+  tab_list[["cropregion"]] = crop_region_ui()
   tab_list[["vlnplot"]] = tabItem(tabName = "vlnplot",
                                   div(
                                     class = "se-page-hint",
@@ -1149,6 +1301,7 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "vlnplot_plot", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
+                                          collapse_all = TRUE,
                                           subtitle = "Layout, violin shape, points, y-axis scale, axis text, legend, panels, and the plotting area.",
                                           param_subgroup(
                                             "Layout",
@@ -1308,6 +1461,7 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "dotplot_plot", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
+                                          collapse_all = TRUE,
                                           subtitle = "Layout, dots and colour, dot size, axis text, and the plotting area.",
                                           param_subgroup(
                                             "Layout & order",
@@ -1410,6 +1564,7 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "heatmap_plot", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
+                                          collapse_all = TRUE,
                                           subtitle = "Colour scale, group bar and separators, labels, and the plotting area.",
                                           param_subgroup(
                                             "Colour scale",
@@ -1498,6 +1653,7 @@ explorer_body_ui <- function(tab_list){
                                         param_group_collapse(
                                           id = "avgheatmap_plot", title = "Plot Options",
                                           icon_name = "sliders-h", color = "#f59e0b",
+                                          collapse_all = TRUE,
                                           subtitle = "Ordering, colour scale, labels and border, and the plotting area.",
                                           param_subgroup(
                                             "Ordering",
@@ -1561,6 +1717,7 @@ explorer_body_ui <- function(tab_list){
                                           param_group_collapse(
                                             id = "ridgeplot_plot", title = "Plot Options",
                                             icon_name = "sliders-h", color = "#f59e0b",
+                                            collapse_all = TRUE,
                                             subtitle = "Panel layout, expression axis, axis text, panel titles, and the plotting area.",
                                             param_subgroup(
                                               "Layout",
@@ -1665,6 +1822,7 @@ explorer_body_ui <- function(tab_list){
                                           param_group_collapse(
                                             id = "cellratio_plot", title = "Plot Options",
                                             icon_name = "sliders-h", color = "#f59e0b",
+                                            collapse_all = TRUE,
                                             subtitle = "Plot style, legend, labels, flow/bar appearance, and the plotting area.",
                                                                                                                                     selectInput("CellratioPlotStyle", "Plot style:",
                                                         choices = c("Flow / alluvial (stacked bars)" = "flow",
@@ -3713,6 +3871,48 @@ explorer_global_css <- function() {
             transform: rotate(-90deg);
           }
 
+          /* One-click 'Collapse all' / 'Expand all' for the sub-menus of a card:
+             a small icon-only button in the card's <summary>, between the
+             title and the chevron (see param_collapse_all_button()). The
+             sub-menus are plain <details open> elements, so the chevron
+             rotation above still does the animation; this button only flips
+             their open attribute and swaps its own icon. */
+          .se-collapse-all {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            padding: 0;
+            flex: 0 0 auto;
+            background-color: transparent;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+          }
+
+          .se-collapse-all:hover,
+          .se-collapse-all:focus {
+            background-color: rgba(15, 23, 42, 0.06);
+            border-color: rgba(15, 23, 42, 0.10);
+          }
+
+          .se-collapse-all .se-ca-icon {
+            font-size: 12px;
+            line-height: 1;
+          }
+
+          /* data-state mirrors the sub-menus: 'expanded' offers Collapse all,
+             'collapsed' offers Expand all. Swapping the icon in CSS keeps the
+             Font Awesome markup untouched by the script. */
+          .se-collapse-all .se-ca-icon-expand { display: none; }
+          .se-collapse-all[data-state=collapsed] .se-ca-icon-expand { display: inline-block; }
+          .se-collapse-all[data-state=collapsed] .se-ca-icon-collapse { display: none; }
+
+          /* A folded card hides its sub-menus, so the button has no job there. */
+          details:not([open]) > summary .se-collapse-all { display: none; }
+
           /* Accessibility: AA text tokens and fixed shinydashboard surfaces */
           :root {
             /* Two names, one blue: #2563EB was a third near-identical value.
@@ -4153,6 +4353,7 @@ explorer_global_css <- function() {
           /* One focus ring for every interactive element, drawn outside the
              element so a panel's overflow never clips it. */
           .param-group-summary:focus-visible,
+          .se-collapse-all:focus-visible,
           .btn:focus-visible,
           .content-wrapper a:focus-visible,
           .se-page-hint-close:focus-visible,
@@ -4795,11 +4996,34 @@ explorer_global_css <- function() {
           body:not(.se-has-spatial) .sidebar-menu li:has(> a[data-value=spatial_cluster]),
           body:not(.se-has-spatial) .sidebar-menu li:has(> a[data-value=spatial_feature]),
           body:not(.se-has-spatial) .sidebar-menu li:has(> a[data-value=spatial_linked]),
+          body:not(.se-has-spatial) .sidebar-menu li:has(> a[data-value=cropregion]),
+          body:not(.se-has-spatial) .sidebar-menu li.se-spatial-divider,
           body:not(.se-has-spatial) #tabset_degs li:has(> a[data-value=spatial_vf_tab]),
           body:not(.se-has-spatial) #DegsResultTabs li:has(> a[data-value=spatial_vf]),
           body:not(.se-has-spatial) .tab-pane[data-value=spatial_vf_tab],
           body:not(.se-has-spatial) .tab-pane[data-value=spatial_vf] {
             display: none !important;
+          }
+          /* Crop Spatial Region: the Shiny brush box is hidden entirely. On
+             this coord_fixed() plot Shiny re-places the box from the data
+             coordinates whenever the plot is re-rendered (also while the
+             mouse button is still down) and the placement lands ~10 px right
+             and ~54 px below the dragged rectangle, so the box jumps. The
+             live preview while dragging is drawn by the script in
+             crop_region_ui() instead (a fixed-position overlay rectangle,
+             class se-crop-preview, that simply follows the mouse); Shiny's
+             brush input keeps working and the committed selection is shown
+             by the red dashed rectangle drawn by the server. */
+          #CropRegionPlot_brush {
+            display: none !important;
+          }
+          .se-crop-preview {
+            position: fixed;
+            display: none;
+            border: 1px solid #036;
+            background: rgba(153, 204, 255, 0.25);
+            pointer-events: none;
+            z-index: 10000;
           }
         "))
       )
@@ -5141,6 +5365,130 @@ explorer_global_scripts <- function() {
               }
             }
           });
+        ")),
+        # One-click "Collapse all" / "Expand all" for the sub-menus of a
+        # parameter card. A button rendered by param_collapse_all_button()
+        # carries its card id in data-se-collapse-all and toggles the open
+        # attribute of every details.param-subgroup inside that card. Purely
+        # client side: no Shiny input is written and no output is invalidated,
+        # so folding the sub-menus never re-renders the plot.
+        tags$script(HTML("
+          (function() {
+            var SEEN = 'data-se-collapse-seen';
+
+            function buttonCard(btn) {
+              var id = btn.getAttribute('data-se-collapse-all');
+              return id ? document.getElementById(id) : null;
+            }
+
+            function subgroupsOf(card) {
+              if (!card || !card.querySelectorAll) return [];
+              return Array.prototype.slice.call(
+                card.querySelectorAll('details.param-subgroup'));
+            }
+
+            function anyOpen(subs) {
+              for (var i = 0; i < subs.length; i++) {
+                if (subs[i].open) return true;
+              }
+              return false;
+            }
+
+            function setText(el, text) {
+              if (el && el.textContent !== text) el.textContent = text;
+            }
+
+            // The button always mirrors the DOM: with at least one sub-menu
+            // open it offers 'Collapse all', with all of them closed 'Expand
+            // all'. Cards whose sub-menus are all conditional and absent keep
+            // the button hidden.
+            function syncButton(btn) {
+              var card = buttonCard(btn);
+              if (!card) return;
+              var subs = subgroupsOf(card);
+              btn.style.display = subs.length ? '' : 'none';
+              var open = anyOpen(subs);
+              var state = open ? 'expanded' : 'collapsed';
+              if (btn.getAttribute('data-state') !== state) {
+                btn.setAttribute('data-state', state);
+              }
+              var tip = open ? 'Collapse all sub-menus' : 'Expand all sub-menus';
+              if (btn.title !== tip) btn.title = tip;
+              if (btn.getAttribute('aria-label') !== tip) btn.setAttribute('aria-label', tip);
+              setText(btn.querySelector('.se-ca-label'),
+                      open ? 'Collapse all' : 'Expand all');
+            }
+
+            function syncAll() {
+              document.querySelectorAll('[data-se-collapse-all]').forEach(syncButton);
+            }
+
+            document.addEventListener('click', function(e) {
+              var t = e.target;
+              var btn = t && t.closest ? t.closest('[data-se-collapse-all]') : null;
+              if (!btn) return;
+              // The button lives inside the card's <summary>: cancel the click
+              // so the card itself does not fold, then toggle its sub-menus.
+              e.preventDefault();
+              e.stopPropagation();
+              var card = buttonCard(btn);
+              if (!card) return;
+              var subs = subgroupsOf(card);
+              if (!subs.length) return;
+              var open = !anyOpen(subs);
+              subs.forEach(function(d) {
+                d.open = open;
+                d.setAttribute(SEEN, '1');
+              });
+              // Sub-menus rendered later follow the last bulk choice.
+              card.setAttribute('data-se-subgroup-state', open ? 'open' : 'collapsed');
+              syncButton(btn);
+            }, false);
+
+            // The native toggle event does not bubble, so listen in the
+            // capture phase to keep the label right when a sub-menu is opened
+            // or closed by hand.
+            document.addEventListener('toggle', function(e) {
+              var d = e.target;
+              if (!d || !d.classList || !d.classList.contains('param-subgroup')) return;
+              var card = d.closest ? d.closest('details[id]') : null;
+              if (!card) return;
+              var btn = card.querySelector('[data-se-collapse-all]');
+              if (btn) syncButton(btn);
+            }, true);
+
+            function refresh() {
+              syncAll();
+              document.querySelectorAll('details[data-se-subgroup-state=collapsed]')
+                .forEach(function(card) {
+                  subgroupsOf(card).forEach(function(d) {
+                    if (d.getAttribute(SEEN)) return;
+                    d.open = false;
+                    d.setAttribute(SEEN, '1');
+                  });
+                });
+            }
+
+            var pending = null;
+            function schedule() {
+              clearTimeout(pending);
+              pending = setTimeout(refresh, 150);
+            }
+
+            if (window.MutationObserver && document.body) {
+              new MutationObserver(function(muts) {
+                for (var i = 0; i < muts.length; i++) {
+                  var added = muts[i].addedNodes;
+                  for (var j = 0; added && j < added.length; j++) {
+                    if (added[j].nodeType === 1) { schedule(); return; }
+                  }
+                }
+              }).observe(document.body, { childList: true, subtree: true });
+            }
+            if (window.jQuery) { jQuery(document).on('shiny:connected shiny:bound', schedule); }
+            window.addEventListener('load', schedule);
+            schedule();
+          })();
         "))
   )
 }

@@ -1,5 +1,41 @@
 # SeuratExplorer 0.1.14
 
+## Plot Options: one-click Collapse all / Expand all
+
+* Every **Plot Options** card (Dimensional Reduction Plot, Feature Plot, Violin
+  Plot, Dot Plot, both Heatmaps, Ridge Plot, Cell Percentage Plot, the two
+  spatial pages and Linked Spatial Plot) now carries a small collapse-all icon button in its header
+  row, between the title and the chevron (double up-chevrons "Collapse all",
+  double down-chevrons "Expand all"; tooltip and aria-label follow). One click
+  folds every sub-menu inside the card (points & labels, highlight, legend,
+  canvas, ...) and clicking again reopens them all; the click does not fold the
+  card itself, and the button hides while the card is folded. Sub-menus still
+  start expanded, and the button always mirrors the card: it offers "Collapse
+  all" while at least one sub-menu is open, including when sub-menus are folded
+  by hand. Controls that sit outside a sub-menu (for example the DimPlot
+  **Plot style** selector) stay visible when everything is folded. The toggle
+  runs entirely in the browser: no Shiny input is written, so no plot is
+  re-rendered. The Linked Spatial Plot's appearance card is now titled **Plot
+  Options** as on the other pages and shares the same button.
+* `param_group_collapse()` gains `collapse_all = FALSE`; the card `<details>`
+  element now carries the `id` it is passed, so the new button can address its
+  own card.
+
+## Crop Spatial Region page (spatial objects)
+
+* New **Crop Spatial Region** page in the Explorer menu (only shown for objects that
+  carry a spatial image): the tissue plot lets you drag a rectangle (or type
+  `x min` / `x max` / `y min` / `y max`) to choose the region to keep, with a
+  live summary of how many cells fall inside the region and how many groups
+  they cover. **Crop object to region** removes the cells outside the
+  rectangle from the loaded object (after a confirmation), so every other page
+  - spatial and non-spatial - then works on the cropped object.
+  **Restore loaded object** undoes the crop until a new dataset is loaded, and
+  **Zoom plot to region** magnifies the selection before cropping. Only cells
+  are removed (as with `subset()`); the stored tissue image array and the
+  dimensionality-reduction coordinates are left untouched. Each crop is
+  recorded in `obj@misc$SeuratExplorer$crop` so exported objects keep their
+  provenance.
 ## Spatial Plot (BETA)
 
 * The spatial views live in two adjacent BETA pages, **Spatial Cluster Plot**
@@ -486,6 +522,10 @@ place and are used by every tab.
 
 ## Bug fixes
 
+* `CheckGene()` no longer warns with "Error in strsplit: non-character
+  argument" when a gene text box still holds `NULL` / `NA` while its observer
+  runs (for example right after a dataset is loaded). A missing gene input is
+  now read as "no gene typed" (`NA`), for all pages that parse gene input.
 * Spatial Cluster Plot no longer fails with
   "Spatial plot failed: '' not found in this Seurat object" on Seurat < 6.0.0.
   That Seurat's `ImageDimPlot()` parses panel names by splitting them on "_";
