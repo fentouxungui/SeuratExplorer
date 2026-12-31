@@ -2662,6 +2662,426 @@ num_or(session$clientData$output_featureplot_width, 800) * num_or(input$FeatureP
                       units = "in", dpi = 150, limitsize = FALSE)
     })
 
+  ################################ Crop Spatial Region page ----
+
+  # The Crop Spatial Region page keeps only the cells inside a rectangle drawn on the
+  # tissue plot (or typed in as x / y bounds) and shares the cropped object with
+  # every other page through data$obj. Only cells are removed (subset_Seurat),
+  # which is also how Seurat subsets spatial objects; the stored tissue image is
+  # left untouched. The pre-crop object is kept in data$crop_backup so the crop
+  # can be undone until a new dataset is loaded.
+
+  crop_page_bounds <- function() {
+    v <- suppressWarnings(as.numeric(c(input$CropXmin, input$CropXmax, input$CropYmin, input$CropYmax)))
+    if (length(v) != 4L || any(!is.finite(v))) return(NULL)
+    if (v[1] == v[2] || v[3] == v[4]) return(NULL)
+    list(xmin = min(v[1:2]), xmax = max(v[1:2]), ymin = min(v[3:4]), ymax = max(v[3:4]))
+  }
+
+  output$CropImage.UI <- renderUI({
+    ch <- spatial_image_choices()
+    if (is.null(ch)) return(NULL)
+    sel <- isolate(input$CropImage)
+    if (is.null(sel) || length(sel) != 1L || is.na(sel) || !nzchar(sel) || !(sel %in% ch$imgs)) {
+      sel <- spatial_default_image(data$obj)
+    }
+    selectInput("CropImage", "Image / FOV:", choices = ch$choices, selected = sel)
+  })
+
+  crop_info <- reactive({
+    obj <- data$obj
+    ch <- spatial_image_choices()
+    if (is.null(obj) || is.null(ch)) return(NULL)
+    img <- input$CropImage
+    if (is.null(img) || length(img) != 1L || is.na(img) || !nzchar(img) || !(img %in% ch$imgs)) {
+      img <- spatial_default_image(obj)
+    }
+    if (is.null(img) || !nzchar(img)) return(NULL)
+    spatial_image_info(obj, img)
+  })
+
+  output$CropInfoNote.UI <- renderUI({
+    info <- crop_info()
+    if (is.null(info)) return(NULL)
+    spatial_info_note_ui(info)
+  })
+
+  # Coordinates of the cells / spots of the selected image, in the same
+  # orientation the plot below uses: px / py are the axis values of the plot,
+  # so a brush rectangle can be compared against them directly. flip_xy swaps
+  # x and y for FOV images, following Seurat's orientation rule (the same one
+  # the other spatial pages use by default).
+  crop_prep <- reactive({
+    obj <- data$obj
+    if (is.null(obj)) return(list(error = "Load a Seurat object first."))
+    info <- crop_info()
+    if (is.null(info)) return(list(error = "The loaded object has no spatial image."))
+    img <- tryCatch(obj[[info$name]], error = function(e) NULL)
+    if (is.null(img)) return(list(error = sprintf("Image '%s' was not found in the object.", info$name)))
+    if (identical(info$kind, "fov")) {
+      co <- tryCatch(SeuratObject::GetTissueCoordinates(img, which = "centroids"), error = function(e) NULL)
+    } else {
+      sc <- spatial_guess_scale(obj, info)
+      co <- NULL
+      if (!is.null(sc) && length(sc) == 1L && !is.na(sc) && nzchar(sc)) {
+        co <- tryCatch(SeuratObject::GetTissueCoordinates(img, scale = sc), error = function(e) NULL)
+      }
+      if (is.null(co)) {
+        co <- tryCatch(SeuratObject::GetTissueCoordinates(img), error = function(e) NULL)
+      }
+    }
+    if (is.null(co) || !nrow(co)) return(list(error = "Could not read tissue coordinates for this image."))
+    cell_ids <- if ("cell" %in% colnames(co)) as.character(co$cell) else rownames(co)
+    if (all(c("x", "y") %in% colnames(co))) {
+      xy <- cbind(as.numeric(co$x), as.numeric(co$y))
+    } else if (all(c("imagecol", "imagerow") %in% colnames(co))) {
+      xy <- cbind(as.numeric(co$imagecol), as.numeric(co$imagerow))
+    } else if (ncol(co) >= 2L) {
+      xy <- cbind(as.numeric(co[[1]]), as.numeric(co[[2]]))
+    } else {
+      return(list(error = "Could not read tissue coordinates for this image."))
+    }
+    good <- is.finite(xy[, 1]) & is.finite(xy[, 2])
+    if (!any(good)) return(list(error = "No plotted cell has usable coordinates."))
+    cell_ids <- cell_ids[good]
+    x <- xy[good, 1]
+    y <- xy[good, 2]
+    common <- intersect(cell_ids, colnames(obj))
+    if (!length(common)) return(list(error = "None of the plotted cells of this image are in the object."))
+    idx <- match(common, cell_ids)
+    x <- x[idx]; y <- y[idx]
+
+    group_col <- if (!is.null(data$cluster_default) && length(data$cluster_default) == 1L &&
+                     data$cluster_default %in% colnames(obj@meta.data)) {
+      data$cluster_default
+    } else {
+      "ident"
+    }
+    if (identical(group_col, "ident")) {
+      group <- as.character(SeuratObject::Idents(obj)[common])
+      lv <- levels(SeuratObject::Idents(obj))
+    } else {
+      group <- as.character(obj@meta.data[common, group_col])
+      v <- obj@meta.data[[group_col]]
+      lv <- if (is.factor(v)) levels(v) else sort(unique(as.character(v[!is.na(v)])))
+    }
+    group[is.na(group)] <- "NA"
+    lv <- lv[!is.na(lv) & nzchar(lv)]
+    lv_present <- lv[lv %in% unique(group)]
+    if (!length(lv_present)) lv_present <- sort(unique(group))
+    color_map <- get_cluster_color_map(data, group_col)
+    palette <- stats::setNames(unname(complete_cluster_colors(color_map, lv_present)), lv_present)
+
+    flip_xy <- identical(info$kind, "fov") && isTRUE(identical(info$orientation, "vertical"))
+    px <- if (flip_xy) y else x
+    py <- if (flip_xy) x else y
+    df <- data.frame(cell = common, x = x, y = y, px = px, py = py,
+                     group = group, stringsAsFactors = FALSE)
+    list(error = NULL, data = df, img = img, info = info, flip_xy = flip_xy,
+         group_col = group_col, levels = lv_present, palette = palette,
+         n_obj = ncol(obj))
+  })
+
+  output$CropBounds.UI <- renderUI({
+    prep <- crop_prep()
+    if (!is.null(prep$error)) return(NULL)
+    rx <- range(prep$data$px)
+    ry <- range(prep$data$py)
+    fmt <- function(v) signif(v, 8)
+    tagList(
+      div(style = "display: flex; gap: 8px;",
+          div(style = "flex: 1 1 0; min-width: 0;",
+              numericInput("CropXmin", "x min", value = fmt(rx[1]))),
+          div(style = "flex: 1 1 0; min-width: 0;",
+              numericInput("CropXmax", "x max", value = fmt(rx[2])))),
+      div(style = "display: flex; gap: 8px;",
+          div(style = "flex: 1 1 0; min-width: 0;",
+              numericInput("CropYmin", "y min", value = fmt(ry[1]))),
+          div(style = "flex: 1 1 0; min-width: 0;",
+              numericInput("CropYmax", "y max", value = fmt(ry[2]))))
+    )
+  })
+
+  # Dragging a rectangle on the plot copies its bounds into the numeric inputs,
+  # which are the single source of truth of the region (the brush is only an
+  # input method, so the numbers can also be typed in directly).
+  observeEvent(input$CropRegionBrush, {
+    b <- input$CropRegionBrush
+    if (is.null(b)) return()
+    v <- suppressWarnings(as.numeric(c(b$xmin, b$xmax, b$ymin, b$ymax)))
+    if (length(v) != 4L || any(!is.finite(v))) return()
+    updateNumericInput(session, "CropXmin", value = signif(min(v[1:2]), 8))
+    updateNumericInput(session, "CropXmax", value = signif(max(v[1:2]), 8))
+    updateNumericInput(session, "CropYmin", value = signif(min(v[3:4]), 8))
+    updateNumericInput(session, "CropYmax", value = signif(max(v[3:4]), 8))
+  })
+
+  # TRUE when the x / y bounds already cover every plotted cell, i.e. there is
+  # nothing for 'Reset selection' to clear. That is the case right after the
+  # page opens and right after 'Crop object to region' (CropBounds.UI re-renders
+  # for the cropped object and re-fills the bounds with its extent).
+  crop_selection_full <- reactive({
+    prep <- crop_prep()
+    if (!is.null(prep$error)) return(TRUE)
+    b <- crop_page_bounds()
+    # Empty / half-typed bounds are not the full extent either: 'Reset
+    # selection' is the way back to a usable region, so keep it enabled.
+    if (is.null(b)) return(FALSE)
+    rx <- range(prep$data$px)
+    ry <- range(prep$data$py)
+    tol <- 1e-6 * pmax(1, abs(c(rx, ry)))
+    b$xmin <= rx[1] + tol[1] && b$xmax >= rx[2] - tol[2] &&
+      b$ymin <= ry[1] + tol[3] && b$ymax >= ry[2] - tol[4]
+  })
+
+  # Reset selection: put the x / y bounds back to the full extent of the
+  # plotted cells and clear the brush, i.e. the state the page starts in
+  # (whole tissue, no rectangle). It only resets the region on this page -
+  # a crop already applied to the object is undone with 'Restore loaded
+  # object', not here. When the whole plot is already selected there is
+  # nothing to do, so say so instead of staying silent - that is the state
+  # right after 'Crop object to region', which re-fills the bounds from the
+  # cropped object.
+  observeEvent(input$CropRegionReset, {
+    prep <- crop_prep()
+    if (!is.null(prep$error)) {
+      showNotification(prep$error, type = "warning", duration = 6)
+      return()
+    }
+    if (isTRUE(crop_selection_full())) {
+      showNotification("The whole plot is already selected - nothing to reset.",
+                       type = "message", duration = 5)
+      return()
+    }
+    rx <- range(prep$data$px)
+    ry <- range(prep$data$py)
+    fmt <- function(v) signif(v, 8)
+    updateNumericInput(session, "CropXmin", value = fmt(rx[1]))
+    updateNumericInput(session, "CropXmax", value = fmt(rx[2]))
+    updateNumericInput(session, "CropYmin", value = fmt(ry[1]))
+    updateNumericInput(session, "CropYmax", value = fmt(ry[2]))
+    try(session$resetBrush("CropRegionBrush"), silent = TRUE)
+    showNotification("Selection reset: the whole plot is selected.",
+                     type = "message", duration = 4)
+  })
+
+  # Grey out 'Reset selection' while there is nothing to clear.
+  observe({
+    prep <- crop_prep()
+    shinyjs::toggleState("CropRegionReset",
+                         condition = is.null(prep$error) && !isTRUE(crop_selection_full()))
+  })
+
+  crop_region <- reactive({
+    prep <- crop_prep()
+    if (!is.null(prep$error)) return(list(error = prep$error))
+    b <- crop_page_bounds()
+    if (is.null(b)) {
+      return(list(error = "Set x min / x max / y min / y max (or drag a rectangle on the plot)."))
+    }
+    keep <- prep$data$px >= b$xmin & prep$data$px <= b$xmax &
+      prep$data$py >= b$ymin & prep$data$py <= b$ymax
+    kept <- spatial_region_cells(prep$data, b$xmin, b$xmax, b$ymin, b$ymax)
+    list(error = NULL, prep = prep, bounds = b, keep = keep, kept = kept)
+  })
+
+  output$CropRegionPlot <- renderPlot({
+    prep <- crop_prep()
+    if (!is.null(prep$error)) return(spatial_error_plot(prep$error))
+    df <- prep$data
+    reg <- crop_region()
+    # A region that contains every plotted cell means there is no selection:
+    # no rectangle and no dimming, which is what 'Reset selection' restores.
+    has_region <- is.null(reg$error) && !all(reg$keep)
+    flip_xy <- isTRUE(prep$flip_xy)
+    df$in_region <- if (has_region) reg$keep else TRUE
+    df$alpha_plot <- if (has_region) ifelse(df$in_region, 1, 0.16) else rep(0.95, nrow(df))
+    df$fill_plot <- factor(df$group, levels = prep$levels)
+    n_cells <- nrow(df)
+    pt_size <- if (identical(prep$info$kind, "fov")) 0.5 else 1.6
+    if (n_cells > 200000) pt_size <- min(pt_size, 0.25) else if (n_cells > 20000) pt_size <- min(pt_size, 0.6)
+
+    p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$px, y = .data$py))
+    img_arr <- NULL
+    if (identical(prep$info$kind, "spatial")) {
+      img_arr <- tryCatch(methods::slot(prep$img, "image"), error = function(e) NULL)
+    }
+    raster_ok <- !is.null(img_arr) && length(dim(img_arr)) >= 2L
+    if (raster_ok) {
+      img_h <- dim(img_arr)[1]
+      img_w <- dim(img_arr)[2]
+      p <- p + ggplot2::annotation_raster(img_arr, xmin = 0, xmax = img_w,
+                                          ymin = 0, ymax = img_h, interpolate = TRUE)
+    }
+    p <- p +
+      ggplot2::geom_point(ggplot2::aes(fill = .data$fill_plot, alpha = .data$alpha_plot),
+                          shape = 21, size = pt_size, stroke = 0, colour = "white") +
+      ggplot2::scale_fill_manual(values = prep$palette, limits = prep$levels,
+                                 drop = FALSE, na.value = "grey80") +
+      ggplot2::scale_alpha_identity() +
+      ggplot2::guides(fill = ggplot2::guide_legend(override.aes = list(size = 3, alpha = 1))) +
+      ggplot2::labs(x = if (flip_xy) "y" else "x",
+                    y = if (flip_xy) "x" else "y",
+                    fill = prep$group_col) +
+      ggplot2::theme_bw(base_size = 11) +
+      ggplot2::theme(panel.grid = ggplot2::element_line(colour = "grey92", linewidth = 0.2))
+    if (raster_ok) {
+      p <- p +
+        ggplot2::scale_x_continuous(limits = c(0, img_w), expand = c(0, 0)) +
+        ggplot2::scale_y_reverse(limits = c(0, img_h), expand = c(0, 0))
+    } else if (!flip_xy) {
+      p <- p + ggplot2::scale_y_reverse()
+    }
+    if (has_region) {
+      p <- p + ggplot2::annotate("rect",
+                                 xmin = reg$bounds$xmin, xmax = reg$bounds$xmax,
+                                 ymin = reg$bounds$ymin, ymax = reg$bounds$ymax,
+                                 fill = NA, colour = "#DC2626", linewidth = 0.7,
+                                 linetype = "dashed")
+    }
+    if (isTRUE(input$CropZoom) && has_region) {
+      p <- p + ggplot2::coord_fixed(xlim = c(reg$bounds$xmin, reg$bounds$xmax),
+                                    ylim = c(reg$bounds$ymin, reg$bounds$ymax))
+    } else {
+      p <- p + ggplot2::coord_fixed()
+    }
+    p
+  })
+
+  output$CropSummary.UI <- renderUI({
+    reg <- crop_region()
+    if (!is.null(reg$error)) {
+      return(div(class = "se-note-box", p(reg$error, class = "se-note-text")))
+    }
+    prep <- reg$prep
+    n_kept <- length(reg$kept)
+    n_obj <- prep$n_obj
+    n_plot <- nrow(prep$data)
+    pct <- if (n_obj > 0) 100 * n_kept / n_obj else 0
+    grp_n <- length(unique(prep$data$group[reg$keep]))
+    lines <- sprintf("%s of %s cells are inside the region (%.1f%% of the object, %s groups).",
+                     format(n_kept, big.mark = ","), format(n_obj, big.mark = ","), pct, grp_n)
+    if (n_kept == 0L) {
+      lines <- c(lines, "No cell is inside the region yet - adjust the rectangle or the x / y bounds.")
+    }
+    if (n_kept > 0L && n_kept < n_obj && n_plot < n_obj) {
+      lines <- c(lines, sprintf("%s cells of the object have no coordinates in this image and will be removed as well.",
+                                format(n_obj - n_plot, big.mark = ",")))
+    }
+    div(class = "se-note-box", lapply(lines, function(x) p(x, class = "se-note-text")))
+  })
+
+  output$CropState.UI <- renderUI({
+    obj <- data$obj
+    if (is.null(obj)) return(NULL)
+    lines <- sprintf("Current object: %s cells.", format(ncol(obj), big.mark = ","))
+    if (!is.null(data$crop_backup)) {
+      lines <- c(lines, sprintf("Cropped from %s cells. 'Restore loaded object' goes back to that object.",
+                                format(ncol(data$crop_backup), big.mark = ",")))
+    } else {
+      lines <- c(lines, "The object is still the one that was loaded.")
+    }
+    div(class = "se-note-box", lapply(lines, function(x) p(x, class = "se-note-text")))
+  })
+
+  observeEvent(input$CropApply, {
+    reg <- crop_region()
+    if (!is.null(reg$error)) {
+      showNotification(reg$error, type = "warning", duration = 6)
+      return()
+    }
+    kept <- reg$kept
+    n_obj <- ncol(data$obj)
+    if (!length(kept)) {
+      showNotification("No cell is inside the selected region - nothing to crop.", type = "warning", duration = 6)
+      return()
+    }
+    if (length(kept) >= n_obj) {
+      showNotification("The region already covers every cell - nothing to crop.", type = "message", duration = 5)
+      return()
+    }
+    showModal(modalDialog(
+      title = "Crop the object to this region?",
+      tags$p(sprintf("The object will keep %s of %s cells (%.1f%%); %s cells will be removed from every page.",
+                     format(length(kept), big.mark = ","), format(n_obj, big.mark = ","),
+                     100 * length(kept) / n_obj, format(n_obj - length(kept), big.mark = ","))),
+      tags$p("You can undo this with 'Restore loaded object' on this page until a new dataset is loaded.",
+             style = "font-size: 12px; color: #5C636A; margin-bottom: 0;"),
+      footer = tagList(
+        modalButton("Cancel"),
+        actionButton("CropApplyConfirm", "Crop object", class = "btn-warning")
+      ),
+      easyClose = TRUE
+    ))
+  })
+
+  observeEvent(input$CropApplyConfirm, {
+    removeModal()
+    reg <- crop_region()
+    if (!is.null(reg$error)) {
+      showNotification(reg$error, type = "warning", duration = 6)
+      return()
+    }
+    obj <- data$obj
+    kept <- reg$kept
+    if (!length(kept) || length(kept) >= ncol(obj)) return()
+    cropped <- tryCatch(subset_Seurat(obj, cells = kept), error = function(e) e)
+    if (inherits(cropped, "error")) {
+      showNotification(paste0("Crop failed: ", conditionMessage(cropped)), type = "error", duration = 10)
+      return()
+    }
+    if (is.null(cropped) || !inherits(cropped, "Seurat")) {
+      showNotification("Crop failed: the cropped object is empty.", type = "error", duration = 10)
+      return()
+    }
+    record <- list(
+      time = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+      image = reg$prep$info$name,
+      xmin = reg$bounds$xmin, xmax = reg$bounds$xmax,
+      ymin = reg$bounds$ymin, ymax = reg$bounds$ymax,
+      cells_before = ncol(obj), cells_after = ncol(cropped),
+      flip_xy = isTRUE(reg$prep$flip_xy)
+    )
+    cropped <- tryCatch(seurat_crop_record_add(cropped, record), error = function(e) cropped)
+    if (is.null(data$crop_backup)) data$crop_backup <- obj
+    data$obj <- cropped
+    data$version <- data$version + 1
+    try(session$resetBrush("CropRegionBrush"), silent = TRUE)
+    showNotification(sprintf("Cropped the object to %s cells inside the selected region.",
+                             format(ncol(cropped), big.mark = ",")),
+                     type = "message", duration = 6)
+  })
+
+  observeEvent(input$CropReset, {
+    if (is.null(data$crop_backup)) {
+      showNotification("Nothing to restore: the object has not been cropped in this session.",
+                       type = "message", duration = 5)
+      return()
+    }
+    showModal(modalDialog(
+      title = "Restore the loaded object?",
+      tags$p("All changes made since the first crop will be discarded and the object as loaded will come back."),
+      footer = tagList(
+        modalButton("Cancel"),
+        actionButton("CropResetConfirm", "Restore object", class = "btn-warning")
+      ),
+      easyClose = TRUE
+    ))
+  })
+
+  observeEvent(input$CropResetConfirm, {
+    removeModal()
+    if (is.null(data$crop_backup)) return()
+    obj <- data$crop_backup
+    data$crop_backup <- NULL
+    obj <- tryCatch(seurat_crop_record_clear(obj), error = function(e) obj)
+    data$obj <- obj
+    data$version <- data$version + 1
+    try(session$resetBrush("CropRegionBrush"), silent = TRUE)
+    showNotification(sprintf("Restored the object as loaded (%s cells).", format(ncol(obj), big.mark = ",")),
+                     type = "message", duration = 6)
+  })
+
   ################################ Violin Plot
 
   # define slot Choice UI
@@ -10399,6 +10819,7 @@ server <- function(input, output, session) {
                         split_options = NULL,
                         extra_qc_options = NULL,
                         cluster_colors = list(),
+                        crop_backup = NULL,
                         version = 0)
 
   # reductions_options: xy axis coordinate

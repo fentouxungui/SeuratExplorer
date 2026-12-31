@@ -1804,6 +1804,9 @@ load_seurat_object <- function(path, data, verbose = FALSE){
                                               types = c("double","integer","numeric"),
                                               verbose = verbose)
 
+  # A freshly loaded object always starts uncropped.
+  data$crop_backup <- NULL
+
   check_data(data = data)
   return(TRUE)
 }
@@ -4093,6 +4096,47 @@ spatial_guess_scale <- function(obj, info) {
     }
   }
   if ("lowres" %in% scales) "lowres" else scales[1]
+}
+
+# Unique cell / spot names whose plot coordinates fall inside the rectangle
+# [xmin, xmax] x [ymin, ymax]. `df` carries the plot-space numeric columns
+# `px`, `py` and a character `cell` column. The two x (and y) bounds are sorted
+# internally because a brush dragged right-to-left or bottom-to-top reports
+# them swapped. Returns character(0) when the rectangle is not usable.
+spatial_region_cells <- function(df, xmin, xmax, ymin, ymax) {
+  if (is.null(df) || !nrow(df)) return(character(0))
+  if (is.null(df$px) || is.null(df$py) || is.null(df$cell)) return(character(0))
+  xr <- sort(as.numeric(c(xmin, xmax)))
+  yr <- sort(as.numeric(c(ymin, ymax)))
+  if (length(xr) != 2L || length(yr) != 2L || any(!is.finite(c(xr, yr)))) {
+    return(character(0))
+  }
+  keep <- !is.na(df$px) & !is.na(df$py) &
+    df$px >= xr[1] & df$px <= xr[2] & df$py >= yr[1] & df$py <= yr[2]
+  unique(as.character(df$cell[keep]))
+}
+
+# Record a crop in obj@misc$SeuratExplorer$crop. Records are appended to a list
+# so several successive crops stay traceable in the exported object.
+seurat_crop_record_add <- function(obj, record) {
+  misc <- tryCatch(obj@misc, error = function(e) NULL)
+  if (is.null(misc) || !is.list(misc)) return(obj)
+  se <- misc$SeuratExplorer
+  if (is.null(se) || !is.list(se)) se <- list()
+  se$crop <- c(as.list(se$crop), list(record))
+  obj@misc$SeuratExplorer <- se
+  obj
+}
+
+# Remove the crop records (used when the loaded object is restored).
+seurat_crop_record_clear <- function(obj) {
+  misc <- tryCatch(obj@misc, error = function(e) NULL)
+  if (is.null(misc) || !is.list(misc)) return(obj)
+  se <- misc$SeuratExplorer
+  if (is.null(se) || !is.list(se) || is.null(se$crop)) return(obj)
+  se$crop <- NULL
+  obj@misc$SeuratExplorer <- if (length(se)) se else NULL
+  obj
 }
 
 # 0-safe numeric helpers for the spatial options: num_or() treats <= 0 as

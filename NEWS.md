@@ -21,6 +21,21 @@
   element now carries the `id` it is passed, so the new button can address its
   own card.
 
+## Crop Spatial Region page (spatial objects)
+
+* New **Crop Spatial Region** page in the Explorer menu (only shown for objects that
+  carry a spatial image): the tissue plot lets you drag a rectangle (or type
+  `x min` / `x max` / `y min` / `y max`) to choose the region to keep, with a
+  live summary of how many cells fall inside the region and how many groups
+  they cover. **Crop object to region** removes the cells outside the
+  rectangle from the loaded object (after a confirmation), so every other page
+  - spatial and non-spatial - then works on the cropped object.
+  **Restore loaded object** undoes the crop until a new dataset is loaded, and
+  **Zoom plot to region** magnifies the selection before cropping. Only cells
+  are removed (as with `subset()`); the stored tissue image array and the
+  dimensionality-reduction coordinates are left untouched. Each crop is
+  recorded in `obj@misc$SeuratExplorer$crop` so exported objects keep their
+  provenance.
 ## Spatial Plot (BETA)
 
 * The spatial views live in two adjacent BETA pages, **Spatial Cluster Plot**

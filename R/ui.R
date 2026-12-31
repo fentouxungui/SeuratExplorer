@@ -22,8 +22,9 @@ explorer_sidebar_ui <- function(){
   # Thin divider between menu groups. It is a plain <li> with no height of its
   # own (only the 1px border), so the spacing of the surrounding items is
   # unchanged; the side margins inset the line from the menu edges.
-  menu_divider <- function(){
+  menu_divider <- function(class = NULL){
     tags$li(
+      class = class,
       style = paste0("list-style: none; height: 0; margin: 0 12px; padding: 0; ",
                      "border-top: 1px solid rgba(255, 255, 255, 0.15);")
     )
@@ -36,6 +37,7 @@ explorer_sidebar_ui <- function(){
     spatial_cluster = "Visualize spatial transcriptomics spots or cells coloured by cluster / metadata groups (Visium, Visium HD, Slide-seq and FOV-based imaging data such as Xenium).",
     spatial_feature = "Visualize gene expression on spatial transcriptomics spots or cells (Visium, Visium HD, Slide-seq and FOV-based imaging data such as Xenium).",
     spatial_linked = "Link a dimensionality reduction (UMAP / t-SNE / PCA) with the tissue image: brush a region, click a point or hover to highlight the matching cells in both panels.",
+    cropregion = "Keep only the cells inside a rectangle drawn on the spatial plot; the cropped object is used by every page and can be restored until a new dataset is loaded.",
     vlnplot = "Compare gene expression distributions across clusters.",
     dotplot = "Show expression percentage and average level across clusters in a dot matrix.",
     heatmap = "Gene expression heatmap at single-cell level.",
@@ -64,9 +66,6 @@ explorer_sidebar_ui <- function(){
     sidebarMenu(menuItem(text = "Explorer", tabName = "explorer", icon = shiny::icon("dashboard"), startExpanded = TRUE,
                          menuSubItem(text = span(title = tooltips[["dimplot"]], "Dim Reduction Plot"), tabName = "dimplot", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["featureplot"]], "Feature Plot"), tabName = "featureplot", icon = shiny::icon("angle-right")),
-                         menuSubItem(text = span(title = tooltips[["spatial_cluster"]], "Spatial Cluster Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_cluster", icon = shiny::icon("angle-right")),
-                         menuSubItem(text = span(title = tooltips[["spatial_feature"]], "Spatial Feature Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_feature", icon = shiny::icon("angle-right")),
-                         menuSubItem(text = span(title = tooltips[["spatial_linked"]], "Linked Spatial Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_linked", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["vlnplot"]], "Violin Plot"), tabName = "vlnplot", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["dotplot"]], "Dot Plot"), tabName = "dotplot", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["heatmap"]], "Heatmap Cell Level"), tabName = "heatmap", icon = shiny::icon("angle-right")),
@@ -74,6 +73,11 @@ explorer_sidebar_ui <- function(){
                          menuSubItem(text = span(title = tooltips[["ridgeplot"]], "Ridge Plot"), tabName = "ridgeplot", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["cellratioplot"]], "Cell Percentage Plot"), tabName = "cellratioplot", icon = shiny::icon("angle-right")),
                          menu_divider(),
+                         menuSubItem(text = span(title = tooltips[["spatial_cluster"]], "Spatial Cluster Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_cluster", icon = shiny::icon("angle-right")),
+                         menuSubItem(text = span(title = tooltips[["spatial_feature"]], "Spatial Feature Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_feature", icon = shiny::icon("angle-right")),
+                         menuSubItem(text = span(title = tooltips[["spatial_linked"]], "Linked Spatial Plot", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "spatial_linked", icon = shiny::icon("angle-right")),
+                         menuSubItem(text = span(title = tooltips[["cropregion"]], "Crop Spatial Region", tags$small(class = "label label-info", title = "This feature is still under validation", style = "margin-left: 4px; font-size: 8px; padding: 1px 3px;", "BETA")), tabName = "cropregion", icon = shiny::icon("angle-right")),
+                         menu_divider(class = "se-spatial-divider"),
                          menuSubItem(text = span(title = tooltips[["degs"]], "DEGs Analysis"), tabName = "degs", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["topgenes"]], "Top Expressed Features"), tabName = "topgenes", icon = shiny::icon("angle-right")),
                          menuSubItem(text = span(title = tooltips[["featuresummary"]], "Feature Summary"), tabName = "featuresummary", icon = shiny::icon("angle-right")),
@@ -470,6 +474,14 @@ param_hints <- function() {
   hints[["SpatialLinkedLayout"]] <- "Side by side draws the UMAP and spatial panels in one row; Stacked draws them in two full-width rows with taller panels so each subplot is larger."
   hints[["SpatialLinkedShowLabel"]] <- "Print each group name at the median position of its cells in the UMAP panel."
   hints[["SpatialLinkedLabelSize"]] <- "Font size of the group labels in the UMAP panel."
+  hints[["CropImage"]] <- "Tissue image or FOV whose coordinates define the region to keep."
+  hints[["CropXmin"]] <- "Left edge of the region, in the x axis units of the plot. Drag a rectangle on the plot or type the number in."
+  hints[["CropXmax"]] <- "Right edge of the region, in the x axis units of the plot."
+  hints[["CropYmin"]] <- "Bottom edge of the region, in the y axis units of the plot."
+  hints[["CropYmax"]] <- "Top edge of the region, in the y axis units of the plot."
+  hints[["CropZoom"]] <- "Zoom the preview plot to the selected region. Only changes the display, not the data."
+  hints[["CropApply"]] <- "Keep only the cells inside the region and share the cropped object with every page."
+  hints[["CropReset"]] <- "Restore the object as it was loaded, undoing every crop made in this session."
   hints[["SpatialClusterShowLabel"]] <- hints[["SpatialShowLabel"]]
   hints[["SpatialClusterLabelSize"]] <- hints[["SpatialLabelSize"]]
   hints[["SpatialClusterLabelRepel"]] <- hints[["SpatialLabelRepel"]]
@@ -808,6 +820,141 @@ spatial_linked_ui <- function() {
   )
 }
 
+# Crop Spatial Region page: subsets the loaded spatial object to the cells inside a
+# rectangle drawn on the tissue plot (or typed in as x / y bounds). The cropped
+# object is written back to data$obj, so every other page works on it.
+crop_region_ui <- function() {
+  tabItem(
+    tabName = "cropregion",
+    div(
+      class = "se-page-hint",
+      icon("circle-info"),
+      tags$span("Drag a rectangle on the plot to choose the region to keep, then apply the crop. The cropped object is shared by every page; use 'Restore loaded object' on this page to undo the crop as long as no new dataset is loaded.")
+    ),
+    div(
+      class = "row se-tight-row",
+      box(
+        title = "Crop Spatial Region",
+        width = 9, status = "primary", collapsible = TRUE, solidHeader = TRUE,
+        conditionalPanel(
+          condition = "output.spatial_has_images == true",
+          plotOutput(
+            "CropRegionPlot", height = "620px",
+            brush = brushOpts(id = "CropRegionBrush", resetOnNew = FALSE, clip = TRUE)
+          ),
+          p("Drag a rectangle on the plot to select the region. The x / y bounds on the right follow the brush and can also be typed in; tick 'Zoom plot to region' there to magnify the selection.",
+            style = "font-size: 12px; color: #5C636A; margin: 8px 0 0 0;")
+        ),
+        conditionalPanel(
+          condition = "output.spatial_has_images == false",
+          p("No spatial images found in this object. Load a Visium, Visium HD, Xenium or Slide-seq object to use this page.",
+            style = "font-size: 12px; color: #5C636A; margin: 0;")
+        )
+      ),
+      box(
+        title = div(
+          icon("sliders-h"),
+          strong(" Crop Settings"),
+          style = "display: flex; align-items: center; gap: 8px; color: white;"
+        ),
+        solidHeader = TRUE, status = "primary", width = 3,
+        conditionalPanel(
+          condition = "output.spatial_has_images == true",
+          param_group_collapse(
+            id = "cropregion_data", title = "Data Selection",
+            icon_name = "database", color = "#3b82f6",
+            subtitle = paste("Choose the image / FOV and the region of the plot to keep.",
+                              "Reset selection clears the rectangle only; use Restore loaded object to undo a crop."),
+            withSpinner(uiOutput("CropImage.UI"), proxy.height = "10px"),
+            uiOutput("CropInfoNote.UI"),
+            uiOutput("CropBounds.UI"),
+            checkboxInput("CropZoom", "Zoom plot to region", FALSE),
+            tags$div(
+              title = paste("Put the x / y bounds back to the full extent of the plotted cells",
+                            "and clear the rectangle. This only resets the selection on this page;",
+                            "a crop already applied to the object stays - use Restore loaded object to undo it."),
+              actionButton("CropRegionReset", "Reset selection",
+                           class = "btn-default btn-action btn-block")
+            )
+          ),
+          param_group_collapse(
+            id = "cropregion_crop", title = "Crop",
+            icon_name = "crop", color = "#f59e0b",
+            subtitle = "Apply the region to the object, or restore the object as it was loaded.",
+            uiOutput("CropSummary.UI"),
+            uiOutput("CropState.UI"),
+            actionButton("CropApply", "Crop object to region", class = "btn-warning btn-action btn-block"),
+            actionButton("CropReset", "Restore loaded object", class = "btn-default btn-action btn-block")
+          )
+        ),
+        conditionalPanel(
+          condition = "output.spatial_has_images == false",
+          p("Cropping needs a spatial image in the loaded object.",
+            style = "font-size: 12px; color: #5C636A; margin: 0;")
+        )
+      )
+    ),
+    # Live preview for the Crop Spatial Region brush. Shiny's own brush box is
+    # hidden by CSS (it jumps: after a re-render Shiny re-places it from the
+    # data coordinates and the placement is off on this coord_fixed() plot).
+    # This draws a fixed-position rectangle that simply follows the mouse while
+    # a new brush is being dragged; Shiny's brush input keeps working normally
+    # and the committed selection is drawn by the server as the red dashed
+    # rectangle. The div is created once and reused (class se-crop-preview).
+    tags$script(HTML("
+      (function() {
+        function plotEl() { return document.getElementById('CropRegionPlot'); }
+        var box = null, brushOn = false, startX = 0, startY = 0;
+        var clip = null, lastDiv = null;
+
+        function boxEl() {
+          if (box) return box;
+          box = document.createElement('div');
+          box.className = 'se-crop-preview';
+          document.body.appendChild(box);
+          return box;
+        }
+        function draw(x, y) {
+          var b = boxEl();
+          var x1 = Math.max(clip.left, Math.min(clip.right, x));
+          var y1 = Math.max(clip.top, Math.min(clip.bottom, y));
+          b.style.left = Math.min(startX, x1) + 'px';
+          b.style.top = Math.min(startY, y1) + 'px';
+          b.style.width = Math.abs(x1 - startX) + 'px';
+          b.style.height = Math.abs(y1 - startY) + 'px';
+          b.style.display = 'block';
+        }
+        function hide() { if (box) box.style.display = 'none'; }
+
+        $(document).on('mousedown', function(e) {
+          if (e.which !== 1) return;
+          var el = plotEl();
+          if (!el || !el.contains(e.target)) return;
+          var img = el.querySelector('img');
+          if (!img) return;
+          // Shiny's brush creates a fresh div when a new brush starts; if the
+          // same div is still there the mousedown resizes / moves the old box.
+          var cur = document.getElementById('CropRegionPlot_brush');
+          brushOn = !!cur && cur !== lastDiv;
+          lastDiv = cur;
+          if (!brushOn) return;
+          startX = e.clientX;
+          startY = e.clientY;
+          clip = img.getBoundingClientRect();
+          $(document).on('mousemove.croppreview', function(ev) {
+            if (brushOn) draw(ev.clientX, ev.clientY);
+          });
+          $(document).on('mouseup.croppreview', function() {
+            brushOn = false;
+            hide();
+            $(document).off('mousemove.croppreview mouseup.croppreview');
+          });
+        });
+      })();
+    "))
+  )
+}
+
 #' generate the body UI for each menu item specified in `explorer_sidebar_ui`
 #' @param tab_list a tag list for the body UI of shiny dashboard
 #' @import shinydashboard
@@ -1117,6 +1264,7 @@ explorer_body_ui <- function(tab_list){
     subtitle_options = "Points, tissue image, boundaries, expression scale, legend, and the plotting area."
   )
   tab_list[["spatial_linked"]] = spatial_linked_ui()
+  tab_list[["cropregion"]] = crop_region_ui()
   tab_list[["vlnplot"]] = tabItem(tabName = "vlnplot",
                                   div(
                                     class = "se-page-hint",
@@ -4848,11 +4996,34 @@ explorer_global_css <- function() {
           body:not(.se-has-spatial) .sidebar-menu li:has(> a[data-value=spatial_cluster]),
           body:not(.se-has-spatial) .sidebar-menu li:has(> a[data-value=spatial_feature]),
           body:not(.se-has-spatial) .sidebar-menu li:has(> a[data-value=spatial_linked]),
+          body:not(.se-has-spatial) .sidebar-menu li:has(> a[data-value=cropregion]),
+          body:not(.se-has-spatial) .sidebar-menu li.se-spatial-divider,
           body:not(.se-has-spatial) #tabset_degs li:has(> a[data-value=spatial_vf_tab]),
           body:not(.se-has-spatial) #DegsResultTabs li:has(> a[data-value=spatial_vf]),
           body:not(.se-has-spatial) .tab-pane[data-value=spatial_vf_tab],
           body:not(.se-has-spatial) .tab-pane[data-value=spatial_vf] {
             display: none !important;
+          }
+          /* Crop Spatial Region: the Shiny brush box is hidden entirely. On
+             this coord_fixed() plot Shiny re-places the box from the data
+             coordinates whenever the plot is re-rendered (also while the
+             mouse button is still down) and the placement lands ~10 px right
+             and ~54 px below the dragged rectangle, so the box jumps. The
+             live preview while dragging is drawn by the script in
+             crop_region_ui() instead (a fixed-position overlay rectangle,
+             class se-crop-preview, that simply follows the mouse); Shiny's
+             brush input keeps working and the committed selection is shown
+             by the red dashed rectangle drawn by the server. */
+          #CropRegionPlot_brush {
+            display: none !important;
+          }
+          .se-crop-preview {
+            position: fixed;
+            display: none;
+            border: 1px solid #036;
+            background: rgba(153, 204, 255, 0.25);
+            pointer-events: none;
+            z-index: 10000;
           }
         "))
       )
